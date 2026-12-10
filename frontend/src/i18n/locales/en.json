@@ -1,0 +1,77 @@
+{
+  "app": { "name": "Forest Digital Twin", "subtitle": "Nord-Rif Plot A1" },
+  "nav": {
+    "command": "Command",
+    "map": "Map",
+    "alerts": "Alerts",
+    "simulator": "Simulator",
+    "biodiversity": "Biodiversity",
+    "lab": "Lab",
+    "assistant": "Assistant",
+    "reports": "Reports",
+    "admin": "Administration",
+    "demo": "Presentation"
+  },
+  "auth": {
+    "login": "Sign in",
+    "email": "Email",
+    "password": "Password",
+    "submit": "Sign in",
+    "logout": "Sign out",
+    "demoHint": "Demo accounts: admin@forest.local / agent@forest.local / researcher@forest.local"
+  },
+  "topbar": {
+    "search": "Search… (Ctrl+K)",
+    "dataFreshness": "Data",
+    "fresh": "up to date",
+    "stale": "stale",
+    "offline": "offline",
+    "notifications": "Notifications"
+  },
+  "dashboard": {
+    "title": "Command center",
+    "situation": "Situation",
+    "kpi": {
+      "health": "Health score",
+      "fireRisk": "Fire risk",
+      "droughtRisk": "Drought risk",
+      "activeAlerts": "Active alerts"
+    },
+    "zonesByPriority": "Zones by priority",
+    "noData": "No data yet"
+  },
+  "map": {
+    "title": "Map",
+    "layers": "Layers",
+    "satellite": "Satellite imagery",
+    "ndvi": "NDVI",
+    "ndmi": "NDMI",
+    "nbr": "NBR",
+    "risk": "Risk",
+    "sensors": "Sensors (simulated)",
+    "alerts": "Alerts",
+    "biodiversity": "Biodiversity",
+    "measure": "Measure",
+    "draw": "Draw zone",
+    "export": "Export view",
+    "compare": "Compare two dates"
+  },
+  "timeline": {
+    "observed": "Observed",
+    "predicted": "Forecast",
+    "play": "Play timeline",
+    "replay2022": "Replay summer 2022"
+  },
+  "risk": { "low": "Low", "moderate": "Moderate", "high": "High", "critical": "Critical" },
+  "dataNature": {
+    "observed": "observed",
+    "interpolated": "interpolated",
+    "predicted": "predicted",
+    "simulated": "simulated"
+  },
+  "errors": {
+    "generic": "Something went wrong",
+    "offline": "Connection lost — data may be stale",
+    "forbidden": "Access denied"
+  }
+}

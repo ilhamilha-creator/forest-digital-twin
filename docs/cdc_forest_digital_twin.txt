@@ -1,0 +1,178 @@
+Transformation du Forest Digital Twin d'un Produit
+Cible vers un Proof of Concept (POC)
+
+1. Objectif du Document
+
+Ce document a pour objectif de réaligner le cahier des charges actuel du projet Forest
+Digital Twin vers une approche Proof of Concept (POC) adaptée au contexte :
+
+     absence de capteurs terrain réels
+     absence d'infrastructure production
+     besoin principal : démonstration de faisabilité technique
+     objectif secondaire : support de levée de financement
+
+2. Positionnement du Projet (Produit vs
+POC)
+
+Vision Produit (CDC actuel)
+
+Le CDC actuel décrit implicitement :
+
+     plateforme opérationnelle multi-acteurs
+     intégration IoT réel
+     pipelines ML continus
+     API ouverte institutionnelle
+     chatbot multilingue avancé
+     simulation environnementale avancée
+     infrastructure Docker complète
+     scalabilité Big Data
+
+Cela correspond à : une plateforme SaaS environnementale complète. Ce niveau dépasse
+le cadre d'un PFE.
+
+Vision POC (Positionnement recommandé)
+
+Le projet doit être repositionné comme :
+
+Démonstrateur technologique interactif d'un jumeau numérique forestier basé sur
+données satellitaires, simulation IoT et modèles prédictifs exploratoires.
+Objectif principal du POC :
+
+Démontrer qu'il est possible de construire une plateforme capable de :
+
+     représenter une forêt sous forme numérique
+     intégrer des données environnementales réelles
+     simuler des capteurs IoT
+     produire des indicateurs de risque
+     visualiser ces indicateurs dans une interface décisionnelle
+
+3. Objectifs du Projet (Version POC)
+
+Objectif général
+
+Développer un démonstrateur fonctionnel (POC) d'un jumeau numérique forestier
+permettant la visualisation interactive d'indicateurs environnementaux et la simulation de
+scénarios de risques écologiques.
+
+Objectifs spécifiques
+
+Maintenus
+
+     Visualisation cartographique 2D et 3D des zones forestières
+     Intégration NDVI Sentinel2
+     Intégration météo OpenMétéo
+     Simulation capteurs IoT
+     Score de risque incendie
+     Dashboard interactif décisionnel
+     démonstration IA exploratoire
+
+Simplifiés   Version Produit          Version POC
+
+     Module
+
+IoT réel     acquisition terrain      simulation MQTT
+
+IA prédictive pipeline complet multimodèles démonstration 1 modèle principal
+
+Chatbot      multilingue RAG complet  assistant démonstratif FR
+3D immersive jumeau dynamique complet  scène illustrative simplifiée
+
+Reportés (hors POC)
+
+     biodiversité temps réel
+     chatbot AR/EN complet
+     pipeline ML automatisé
+     détection déforestation avancée
+     API institutionnelle publique
+     déploiement cloud production
+     monitoring temps réel terrain
+
+4. Périmètre Fonctionnel du POC
+
+IN SCOPE
+
+Module Cartographie
+
+Carte Leaflet avec :
+
+     zones forestières
+     NDVI
+     niveaux de risque
+     popups interactifs
+
+Module Données Environnementales
+
+Sources utilisées :
+
+     Sentinel2
+     OpenMétéo
+     données simulées capteurs
+
+Objectif : démontrer fusion multisources
+
+Module Simulation IoT
+
+Simulation MQTT :
+
+     température
+     humidité
+     fumée
+
+Objectif : démontrer architecture extensible
+
+Module IA (POC)
+
+Implémentation minimale :
+
+     prédiction NDVI court terme
+         ou
+
+     score incendie simplifié
+
+Module Dashboard
+
+Affichage :
+
+     NDVI
+     météo
+     score incendie
+     alertes simulées
+
+objectif : interface décisionnelle démonstrative
+
+Module 3D
+
+Visualisation Three.js :
+
+     terrain
+     arbres symboliques
+     coloration par risque
+
+objectif : impact visuel investisseur
+5. Architecture Technique (POC)
+
+6. Livrables Attendus Version POC
+
+Livrables techniques
+
+     plateforme web démonstrative
+     pipeline Sentinel2 fonctionnel
+     simulation capteurs MQTT
+     score incendie affiché
+     carte interactive
+     visualisation NDVI
+
+Livrables scientifiques
+
+     rapport PFE
+     architecture système
+     méthodologie ML
+     résultats expérimentaux
+
+Livrables démonstration investisseurs
+
+     interface interactive
+     visualisation 3D
+     scénarios simulés
+     storytelling décisionnel
+

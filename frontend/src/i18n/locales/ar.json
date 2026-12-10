@@ -1,0 +1,77 @@
+{
+  "app": { "name": "التوأم الرقمي للغابة", "subtitle": "القطعة Nord-Rif A1" },
+  "nav": {
+    "command": "القيادة",
+    "map": "الخريطة",
+    "alerts": "التنبيهات",
+    "simulator": "المحاكي",
+    "biodiversity": "التنوع البيولوجي",
+    "lab": "المختبر",
+    "assistant": "المساعد",
+    "reports": "التقارير",
+    "admin": "الإدارة",
+    "demo": "العرض"
+  },
+  "auth": {
+    "login": "تسجيل الدخول",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "submit": "دخول",
+    "logout": "تسجيل الخروج",
+    "demoHint": "حسابات تجريبية: admin@forest.local / agent@forest.local / researcher@forest.local"
+  },
+  "topbar": {
+    "search": "بحث… (Ctrl+K)",
+    "dataFreshness": "البيانات",
+    "fresh": "محدّثة",
+    "stale": "قديمة",
+    "offline": "غير متصل",
+    "notifications": "الإشعارات"
+  },
+  "dashboard": {
+    "title": "مركز القيادة",
+    "situation": "الوضعية",
+    "kpi": {
+      "health": "مؤشر الصحة",
+      "fireRisk": "خطر الحريق",
+      "droughtRisk": "خطر الجفاف",
+      "activeAlerts": "تنبيهات نشطة"
+    },
+    "zonesByPriority": "المناطق حسب الأولوية",
+    "noData": "لا توجد بيانات بعد"
+  },
+  "map": {
+    "title": "الخريطة",
+    "layers": "الطبقات",
+    "satellite": "صورة القمر الصناعي",
+    "ndvi": "NDVI",
+    "ndmi": "NDMI",
+    "nbr": "NBR",
+    "risk": "الخطر",
+    "sensors": "الحساسات (محاكاة)",
+    "alerts": "التنبيهات",
+    "biodiversity": "التنوع البيولوجي",
+    "measure": "قياس",
+    "draw": "رسم منطقة",
+    "export": "تصدير العرض",
+    "compare": "مقارنة تاريخين"
+  },
+  "timeline": {
+    "observed": "مرصود",
+    "predicted": "توقع",
+    "play": "تشغيل الخط الزمني",
+    "replay2022": "إعادة صيف 2022"
+  },
+  "risk": { "low": "منخفض", "moderate": "متوسط", "high": "مرتفع", "critical": "حرج" },
+  "dataNature": {
+    "observed": "مرصودة",
+    "interpolated": "مُستكمَلة",
+    "predicted": "متوقعة",
+    "simulated": "محاكاة"
+  },
+  "errors": {
+    "generic": "حدث خطأ",
+    "offline": "انقطع الاتصال — قد تكون البيانات قديمة",
+    "forbidden": "الوصول مرفوض"
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "app": { "name": "Forest Digital Twin", "subtitle": "Parcelle Nord-Rif A1" },
+  "nav": {
+    "command": "Commande",
+    "map": "Carte",
+    "alerts": "Alertes",
+    "simulator": "Simulateur",
+    "biodiversity": "Biodiversité",
+    "lab": "Lab",
+    "assistant": "Assistant",
+    "reports": "Rapports",
+    "admin": "Administration",
+    "demo": "Présentation"
+  },
+  "auth": {
+    "login": "Connexion",
+    "email": "Email",
+    "password": "Mot de passe",
+    "submit": "Se connecter",
+    "logout": "Déconnexion",
+    "demoHint": "Comptes démo : admin@forest.local / agent@forest.local / researcher@forest.local"
+  },
+  "topbar": {
+    "search": "Rechercher… (Ctrl+K)",
+    "dataFreshness": "Données",
+    "fresh": "à jour",
+    "stale": "périmées",
+    "offline": "hors ligne",
+    "notifications": "Notifications"
+  },
+  "dashboard": {
+    "title": "Centre de commandement",
+    "situation": "Situation",
+    "kpi": {
+      "health": "Score de santé",
+      "fireRisk": "Risque incendie",
+      "droughtRisk": "Risque sécheresse",
+      "activeAlerts": "Alertes actives"
+    },
+    "zonesByPriority": "Zones par priorité",
+    "noData": "Aucune donnée pour le moment"
+  },
+  "map": {
+    "title": "Carte",
+    "layers": "Couches",
+    "satellite": "Image satellite",
+    "ndvi": "NDVI",
+    "ndmi": "NDMI",
+    "nbr": "NBR",
+    "risk": "Risque",
+    "sensors": "Capteurs (simulés)",
+    "alerts": "Alertes",
+    "biodiversity": "Biodiversité",
+    "measure": "Mesurer",
+    "draw": "Dessiner une zone",
+    "export": "Exporter la vue",
+    "compare": "Comparer deux dates"
+  },
+  "timeline": {
+    "observed": "Observé",
+    "predicted": "Prévision",
+    "play": "Lire la frise",
+    "replay2022": "Rejouer l'été 2022"
+  },
+  "risk": { "low": "Faible", "moderate": "Modéré", "high": "Élevé", "critical": "Critique" },
+  "dataNature": {
+    "observed": "observée",
+    "interpolated": "interpolée",
+    "predicted": "prédite",
+    "simulated": "simulée"
+  },
+  "errors": {
+    "generic": "Une erreur est survenue",
+    "offline": "Connexion perdue — données potentiellement périmées",
+    "forbidden": "Accès refusé"
+  }
+}
