@@ -3,7 +3,13 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useLatestMetrics, useZonesGeoJSON } from "../lib/queries";
+import {
+  useBiodiversityOccurrences,
+  useLatestMetrics,
+  useLatestReadings,
+  useSensors,
+  useZonesGeoJSON,
+} from "../lib/queries";
 import { PARCEL_BBOX, PARCEL_CENTER } from "../lib/parcel";
 
 const LAYER_KEYS = [
@@ -62,6 +68,9 @@ export default function MapPage() {
 
   const zonesQuery = useZonesGeoJSON();
   const metricsQuery = useLatestMetrics();
+  const sensorsQuery = useSensors();
+  const readingsQuery = useLatestReadings();
+  const bioQuery = useBiodiversityOccurrences(800);
 
   // Merge zone geometry + latest NDVI value into one GeoJSON for choropleth
   const zonesNdvi = useMemo(() => {
@@ -88,6 +97,56 @@ export default function MapPage() {
         }),
     };
   }, [zonesQuery.data, metricsQuery.data]);
+
+  // Simulated sensors + latest reading merged for popup
+  const sensorsGeoJSON = useMemo(() => {
+    const readingByCode = new Map(
+      (readingsQuery.data ?? []).map((r) => [r.sensor_code, r]),
+    );
+    return {
+      type: "FeatureCollection" as const,
+      features: (sensorsQuery.data ?? [])
+        .filter((s) => s.lat != null && s.lon != null)
+        .map((s) => {
+          const r = readingByCode.get(s.code);
+          return {
+            type: "Feature" as const,
+            geometry: { type: "Point" as const, coordinates: [s.lon, s.lat] },
+            properties: {
+              code: s.code,
+              type: s.type,
+              simulated: s.simulated,
+              value: r?.value ?? null,
+              unit: r?.unit ?? null,
+              ts: r?.ts ?? null,
+            },
+          };
+        }),
+    };
+  }, [sensorsQuery.data, readingsQuery.data]);
+
+  // GBIF occurrences (real data)
+  const bioGeoJSON = useMemo(() => {
+    return {
+      type: "FeatureCollection" as const,
+      features: (bioQuery.data ?? [])
+        .filter((o) => o.lat != null && o.lon != null)
+        .map((o) => ({
+          type: "Feature" as const,
+          geometry: {
+            type: "Point" as const,
+            coordinates: [o.lon as number, o.lat as number],
+          },
+          properties: {
+            name: o.scientific_name,
+            common: o.common_name,
+            kingdom: o.kingdom,
+            date: o.event_date,
+            basis: o.basis_of_record,
+          },
+        })),
+    };
+  }, [bioQuery.data]);
 
   // Basemap init
   useEffect(() => {
@@ -194,6 +253,63 @@ export default function MapPage() {
         map.getCanvas().style.cursor = "";
       });
     }
+
+    // Simulated IoT sensors (amber diamonds)
+    map.addSource("sensors", { type: "geojson", data: sensorsGeoJSON });
+    map.addLayer({
+      id: "sensors-layer",
+      type: "circle",
+      source: "sensors",
+      layout: { visibility: layers.sensors ? "visible" : "none" },
+      paint: {
+        "circle-radius": 7,
+        "circle-color": "#f59e0b",
+        "circle-stroke-color": "#0c1512",
+        "circle-stroke-width": 1.5,
+      },
+    });
+    map.on("click", "sensors-layer", (e) => {
+      const p = e.features?.[0]?.properties as Record<string, unknown> | undefined;
+      if (!p) return;
+      new maplibregl.Popup({ closeButton: true, maxWidth: "240px" })
+        .setLngLat(e.lngLat)
+        .setHTML(
+          `<div style="font-family:sans-serif;font-size:12px">
+            <b>${p.code}</b> — ${p.type}<br/>
+            ${p.value != null ? `<b>${p.value} ${p.unit ?? ""}</b><br/>` : ""}
+            <span style="opacity:.7">Données SIMULÉES · ${p.ts ?? ""}</span>
+          </div>`,
+        )
+        .addTo(map);
+    });
+
+    // GBIF biodiversity occurrences (teal dots)
+    map.addSource("biodiversity", { type: "geojson", data: bioGeoJSON });
+    map.addLayer({
+      id: "biodiversity-layer",
+      type: "circle",
+      source: "biodiversity",
+      layout: { visibility: layers.biodiversity ? "visible" : "none" },
+      paint: {
+        "circle-radius": 3,
+        "circle-color": "#2dd4bf",
+        "circle-opacity": 0.55,
+        "circle-stroke-width": 0,
+      },
+    });
+    map.on("click", "biodiversity-layer", (e) => {
+      const p = e.features?.[0]?.properties as Record<string, unknown> | undefined;
+      if (!p) return;
+      new maplibregl.Popup({ closeButton: true, maxWidth: "260px" })
+        .setLngLat(e.lngLat)
+        .setHTML(
+          `<div style="font-family:sans-serif;font-size:12px">
+            <i>${p.name}</i>${p.common ? `<br/><span>${p.common}</span>` : ""}<br/>
+            <span style="opacity:.7">${p.kingdom ?? ""} · ${p.date ?? ""} · GBIF · ${p.basis ?? ""}</span>
+          </div>`,
+        )
+        .addTo(map);
+    });
   };
 
   // Add/update data layers when data or toggles change
@@ -220,8 +336,22 @@ export default function MapPage() {
         layers.ndvi ? 0.55 : 0.08,
       );
     }
+    for (const id of ["sensors-layer", "biodiversity-layer"] as const) {
+      const key = id === "sensors-layer" ? "sensors" : "biodiversity";
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(
+          id,
+          "visibility",
+          layers[key] ? "visible" : "none",
+        );
+      }
+    }
+    const sensorsSrc = map.getSource("sensors") as maplibregl.GeoJSONSource | undefined;
+    sensorsSrc?.setData(sensorsGeoJSON as never);
+    const bioSrc = map.getSource("biodiversity") as maplibregl.GeoJSONSource | undefined;
+    bioSrc?.setData(bioGeoJSON as never);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers, zonesNdvi, styleReady]);
+  }, [layers, zonesNdvi, sensorsGeoJSON, bioGeoJSON, styleReady]);
 
   // First data arrival after style ready
   useEffect(() => {

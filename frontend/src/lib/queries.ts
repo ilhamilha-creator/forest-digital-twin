@@ -144,3 +144,78 @@ export function useAlerts(status?: string) {
     staleTime: 30_000,
   });
 }
+
+// --- Phase 6: IoT (simulated) + biodiversity (GBIF, real) ---
+
+export interface SensorItem {
+  id: string;
+  code: string;
+  zone_id: string;
+  type: string;
+  lat: number;
+  lon: number;
+  simulated: boolean;
+  status: string;
+}
+
+export interface SensorReadingItem {
+  sensor_code: string;
+  ts: string | null;
+  metric: string;
+  value: number;
+  unit: string | null;
+  nature: string;
+}
+
+export function useSensors() {
+  return useQuery({
+    queryKey: ["sensors"],
+    queryFn: () => api.get<SensorItem[]>("/iot/sensors"),
+    staleTime: 60_000,
+  });
+}
+
+export function useLatestReadings() {
+  return useQuery({
+    queryKey: ["sensor-readings-latest"],
+    queryFn: () => api.get<SensorReadingItem[]>("/iot/readings/latest"),
+    refetchInterval: 15_000,
+    staleTime: 10_000,
+  });
+}
+
+export interface BioOccurrence {
+  scientific_name: string;
+  common_name: string | null;
+  species: string | null;
+  kingdom: string | null;
+  lat: number | null;
+  lon: number | null;
+  event_date: string | null;
+  basis_of_record: string | null;
+  source: string;
+}
+
+export interface BioSummary {
+  total_observations: number;
+  distinct_species: number;
+  source: string;
+  top_species: { species: string | null; scientific_name: string; count: number }[];
+  by_kingdom: { kingdom: string | null; count: number }[];
+}
+
+export function useBiodiversitySummary() {
+  return useQuery({
+    queryKey: ["biodiversity-summary"],
+    queryFn: () => api.get<BioSummary>("/biodiversity/summary"),
+    staleTime: 300_000,
+  });
+}
+
+export function useBiodiversityOccurrences(limit = 800) {
+  return useQuery({
+    queryKey: ["biodiversity-occurrences", limit],
+    queryFn: () => api.get<BioOccurrence[]>(`/biodiversity/occurrences?limit=${limit}`),
+    staleTime: 300_000,
+  });
+}
