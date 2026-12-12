@@ -9,6 +9,9 @@ from app.api import auth as auth_bp
 from app.api import command as command_bp
 from app.api import data as data_bp
 from app.api import iot as iot_bp
+from app.api import assistant as assistant_bp
+from app.api import ml as ml_bp
+from app.api import reports as reports_bp
 from app.config import config_by_name
 from app.extensions import db, jwt, limiter, migrate
 
@@ -38,6 +41,9 @@ def create_app(
     app.register_blueprint(admin_bp.bp)
     app.register_blueprint(command_bp.bp)
     app.register_blueprint(iot_bp.bp)
+    app.register_blueprint(ml_bp.bp)
+    app.register_blueprint(reports_bp.bp)
+    app.register_blueprint(assistant_bp.bp)
 
     @app.get("/api/v1/health")
     def health():
