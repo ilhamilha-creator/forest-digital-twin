@@ -39,12 +39,16 @@ def chronological_split(panel: pd.DataFrame):
 
 
 def make_xy(panel: pd.DataFrame, horizon: int = 1):
-    """X from FEATURES, y = ndvi shifted by horizon."""
+    """X from FEATURES, y = ndvi shifted by horizon.
+
+    Returns (X, y, dates, y_observed) where y_observed flags rows whose
+    TARGET date had an observed (non-interpolated) NDVI.
+    """
     X = panel[FEATURES].copy()
     y = panel["ndvi"].shift(-horizon)
+    y_obs = panel["ndvi_observed"].shift(-horizon).fillna(False).astype(bool)
     valid = panel["target"].notna() & y.notna()
-    # evaluation restricted to observed targets happens outside; here keep all
-    return X[valid], y[valid], panel.index[valid]
+    return X[valid], y[valid], panel.index[valid], y_obs[valid]
 
 
 def evaluate(y_true, y_pred):
@@ -113,36 +117,39 @@ def train_zone(panel: pd.DataFrame, zone_code: str) -> dict:
     tr, va, te = chronological_split(panel)
 
     # 1-step training sets
-    Xtr, ytr, _ = make_xy(tr)
-    Xva, yva, _ = make_xy(va)
-    Xte, yte, te_dates = make_xy(te)
-    # observed-only evaluation mask for test
-    te_obs_mask = te.loc[te_dates, "ndvi_observed"].values if "ndvi_observed" in te.columns else np.ones(len(te_dates), bool)
+    Xtr, ytr, _, _ = make_xy(tr)
+    Xva, yva, _, _ = make_xy(va)
+    Xte, yte, te_dates, te_tgt_obs = make_xy(te)
+    # mask: target date actually observed AND origin date observed —
+    # daily-horizon evaluation on interpolated features is indicative only
+    # (interpolation between scenes leaks the scene value into the lags).
+    te_origin_obs = te.loc[te_dates, "ndvi_observed"].values if "ndvi_observed" in te.columns else np.ones(len(te_dates), bool)
+    te_obs_mask = (te_tgt_obs.values & te_origin_obs) if len(te_tgt_obs) == len(te_dates) else te_origin_obs
 
     results = {"zone": zone_code, "n_train": len(Xtr), "n_test": len(Xte), "models": {}}
 
-    # --- Persistence baseline: predict ndvi(t) ---
-    persist_pred = Xte["ndvi_lag1"].values
+    # --- Baselines evaluated per horizon on clean observed->observed pairs ---
+    # For each horizon h: target = ndvi(t+h), prediction = ndvi(t) (origin value).
+    # Restricted to rows where BOTH origin and target dates are observed scenes —
+    # with monthly cadence this is rare, which is reported honestly (n may be ~0).
+    origin_ndvi = te.loc[te_dates, "ndvi"].values
     results["models"]["persistence"] = {
         "horizons": {},
-        "note": "ndvi(t+h) ≈ ndvi(t)",
+        "note": "ndvi(t+h) ≈ ndvi(t), origin+target both observed",
     }
-    # persistence per horizon ≈ lag1 value (constant)
-    for h in HORIZONS:
-        results["models"]["persistence"]["horizons"][f"J+{h}"] = evaluate(
-            yte.values[te_obs_mask] if len(yte) == len(te_obs_mask) else yte.values,
-            np.repeat(persist_pred, 1)[te_obs_mask] if len(persist_pred) == len(te_obs_mask) else persist_pred,
-        )
-
-    # --- Seasonal naive: mean NDVI of same month-of-year across train ---
-    tr_full = tr.copy()
-    monthly_mean = tr_full.groupby(tr_full.index.month)["ndvi"].mean()
-    te_months = te.loc[te_dates].index.month
-    seasonal_pred = np.array([monthly_mean.get(m, tr_full["ndvi"].mean()) for m in te_months])
     results["models"]["seasonal_naive"] = {"horizons": {}}
+    monthly_mean = tr.groupby(tr.index.month)["ndvi"].mean()
     for h in HORIZONS:
+        tgt = te["ndvi"].shift(-h)
+        tgt_obs = te["ndvi_observed"].shift(-h).fillna(False).astype(bool)
+        sel = tgt.loc[te_dates].notna().values & tgt_obs.loc[te_dates].values & te_origin_obs
+        results["models"]["persistence"]["horizons"][f"J+{h}"] = evaluate(
+            tgt.loc[te_dates].values[sel], origin_ndvi[sel]
+        )
+        months = te.loc[te_dates].index.month
+        s_pred = np.array([monthly_mean.get(m, tr["ndvi"].mean()) for m in months])
         results["models"]["seasonal_naive"]["horizons"][f"J+{h}"] = evaluate(
-            yte.values, seasonal_pred
+            tgt.loc[te_dates].values[sel], s_pred[sel]
         )
 
     # --- XGBoost ---
@@ -175,9 +182,11 @@ def train_zone(panel: pd.DataFrame, zone_code: str) -> dict:
         te_indexed = te.loc[rec_dates]
         obs = te_indexed["ndvi_observed"].values if "ndvi_observed" in te_indexed.columns else np.ones(len(rec_dates), bool)
         for h in HORIZONS:
-            # target at date+h
+            # target at date+h — require BOTH origin and target observed
             tgt = te_indexed["ndvi"].shift(-h).values
-            m = obs & np.isfinite(tgt) & np.isfinite(rec_preds[h])
+            tgt_obs = (te_indexed["ndvi_observed"].shift(-h).fillna(False).astype(bool).values
+                       if "ndvi_observed" in te_indexed.columns else np.ones(len(rec_dates), bool))
+            m = obs & tgt_obs & np.isfinite(tgt) & np.isfinite(rec_preds[h])
             results["models"]["xgboost"]["recursive"][f"J+{h}"] = evaluate(tgt[m], np.array(rec_preds[h])[m])
 
         # SHAP on validation sample
@@ -276,6 +285,92 @@ def train_zone(panel: pd.DataFrame, zone_code: str) -> dict:
     return results
 
 
+NEXTOBS_FEATURES = [
+    "ndvi0", "ndvi_delta", "gap_days", "gap_days_prev",
+    "temp_mean30", "humidity_mean30", "wind_mean30", "precip_sum30",
+    "precip_sum7", "dry_spell", "doy_sin", "doy_cos",
+]
+
+
+def train_nextobs(panel: pd.DataFrame, zone_code: str) -> dict:
+    """Forecast the NEXT OBSERVED scene's NDVI from data knowable at the
+    current observed scene — no interpolated features, no leakage.
+
+    Origins = observed scene dates; target = NDVI of the following observed
+    scene (~monthly cadence). n is small by construction — reported honestly.
+    """
+    obs = panel[panel["ndvi_observed"]]
+    if len(obs) < 12:
+        return {"skipped": "insufficient_observations", "n_origins": len(obs)}
+
+    rows = []
+    idx = list(obs.index)
+    for i in range(len(idx) - 1):
+        d0, d1 = idx[i], idx[i + 1]
+        w = panel.loc[:d0].tail(30)
+        ndvi0 = float(obs.loc[d0, "ndvi"])
+        ndvi_prev = float(obs.iloc[i - 1]["ndvi"]) if i > 0 else ndvi0
+        gap_prev = (d0 - idx[i - 1]).days if i > 0 else 30
+        doy = d1.dayofyear
+        rows.append({
+            "ndvi0": ndvi0,
+            "ndvi_delta": ndvi0 - ndvi_prev,
+            "gap_days": (d1 - d0).days,
+            "gap_days_prev": gap_prev,
+            "temp_mean30": float(w["temp_c"].mean()),
+            "humidity_mean30": float(w["humidity_pct"].mean()),
+            "wind_mean30": float(w["wind_kmh"].mean()),
+            "precip_sum30": float(w["precip_mm"].sum()),
+            "precip_sum7": float(panel.loc[:d0].tail(7)["precip_mm"].sum()),
+            "dry_spell": float(panel.loc[d0, "dry_spell"]),
+            "doy_sin": float(np.sin(2 * np.pi * doy / 365.25)),
+            "doy_cos": float(np.cos(2 * np.pi * doy / 365.25)),
+            "target": float(obs.loc[d1, "ndvi"]),
+            "target_date": d1,
+        })
+
+    df = pd.DataFrame(rows)
+    n = len(df)
+    i_tr, i_va = int(n * 0.70), int(n * 0.85)
+    tr, va, te = df.iloc[:i_tr], df.iloc[i_tr:i_va], df.iloc[i_va:]
+
+    res = {"zone": zone_code, "n_origins": n, "n_train": len(tr),
+           "n_val": len(va), "n_test": len(te), "protocol":
+           "predict next observed scene from observed-scene features only"}
+
+    def ev(df_, pred):
+        return evaluate(df_["target"].values, np.asarray(pred, float))
+
+    # baselines
+    res["models"] = {
+        "persistence": {"test": ev(te, te["ndvi0"].values),
+                        "note": "ndvi at current observed scene"},
+        "seasonal_naive": {"test": ev(
+            te, [tr[tr.target_date.dt.month == m]["target"].mean()
+                 if (tr.target_date.dt.month == m).any() else tr["target"].mean()
+                 for m in te.target_date.dt.month])},
+    }
+
+    # XGBoost on this task
+    try:
+        import xgboost as xgb
+        m = xgb.XGBRegressor(n_estimators=150, max_depth=3, learning_rate=0.05,
+                             subsample=0.9, random_state=42)
+        m.fit(tr[NEXTOBS_FEATURES].values, tr["target"].values)
+        res["models"]["xgboost"] = {
+            "test": ev(te, m.predict(te[NEXTOBS_FEATURES].values)),
+            "val": ev(va, m.predict(va[NEXTOBS_FEATURES].values)),
+            "feature_importance": {
+                f: round(float(v), 4)
+                for f, v in sorted(zip(NEXTOBS_FEATURES, m.feature_importances_),
+                                   key=lambda kv: -kv[1])},
+        }
+    except Exception as e:
+        res["models"]["xgboost"] = {"error": str(e)}
+
+    return res
+
+
 def compute_fwi(df: pd.DataFrame, zone_code: str = "PARCELLE") -> dict:
     """FWI on parcel weather series — stored as observed-derived reference."""
     z = df[(df.zone_code == zone_code)]
@@ -319,6 +414,7 @@ def main():
         print(f"training zone {zc}…")
         panel = build_panel(df, zc)
         res = train_zone(panel, zc)
+        res["next_observation"] = train_nextobs(panel, zc)
         all_results[zc] = res
         print(f"  -> {res.get('n_test', 0)} test points")
 

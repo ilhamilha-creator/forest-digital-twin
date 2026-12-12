@@ -5,6 +5,7 @@ Thresholds are configurable (admin-editable later via /api/v1/admin/thresholds).
 Every alert carries values + thresholds + factor contributions.
 """
 
+import statistics
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
@@ -60,6 +61,16 @@ def _series(zone_id, metric: str, days: int = 30, end: date | None = None):
     )
 
 
+def _clim_ref(zone_id, metric: str, month: int, days: int = 1500):
+    """Median of `metric` for the given calendar month over ~13 months of history.
+
+    Used so winter senescence is not misread as drought stress.
+    """
+    rows = _series(zone_id, metric, days=days)
+    vals = [v for d, v in rows if d.month == month]
+    return statistics.median(vals) if vals else None
+
+
 def compute_zone_score(zone: Zone, ref_date: date | None = None) -> dict:
     """Return {health_score, risk_fire, risk_drought, details} for a zone."""
     ref_date = ref_date or date.today()
@@ -82,14 +93,26 @@ def compute_zone_score(zone: Zone, ref_date: date | None = None) -> dict:
             break
 
     # --- risk drought (0-100) ---
+    # NDVI/NDMI stress is measured as a DEFICIT vs the same-calendar-month
+    # climatology (~13 months), not against absolute thresholds — otherwise
+    # normal winter senescence is misreported as drought.
     drought = 0.0
     factors = {}
-    if ndmi:
-        factors["ndmi"] = ndmi.value
-        drought += max(0.0, (THRESHOLDS["ndmi_stress"] - ndmi.value) / THRESHOLDS["ndmi_stress"]) * 40
-    if ndvi:
-        factors["ndvi"] = ndvi.value
-        drought += max(0.0, (THRESHOLDS["ndvi_stress"] - ndvi.value) / THRESHOLDS["ndvi_stress"]) * 30
+
+    def deficit(metric_row, weight):
+        if not metric_row:
+            return
+        ref = _clim_ref(zone.id, metric_row.metric, metric_row.metric_date.month)
+        if ref is None:
+            return
+        # denominator floored: winter NDMI climatology ~0 would explode the ratio
+        d = min(1.0, max(0.0, (ref - metric_row.value) / max(ref, 0.05)))
+        factors[f"{metric_row.metric}_deficit"] = round(d, 3)
+        factors[f"{metric_row.metric}_clim"] = round(ref, 4)
+        return d * weight
+
+    drought += deficit(ndmi, 40) or 0.0
+    drought += deficit(ndvi, 30) or 0.0
     if dry_days:
         factors["dry_days"] = dry_days
         drought += min(30.0, dry_days * 1.5)

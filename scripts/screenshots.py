@@ -69,7 +69,18 @@ def main():
                 except Exception:
                     pass
             # laisse charts (animations) + tuiles carte se stabiliser
-            page.wait_for_timeout(4000 if route in ("/map", "/simulator") else 3000)
+            page.wait_for_timeout(6000 if route in ("/map", "/simulator") else 3000)
+
+            # assistant : poser une vraie question pour montrer une réponse
+            if route == "/assistant":
+                try:
+                    inp = page.locator('input[placeholder*="Posez"], input[placeholder*="question"]').first
+                    inp.fill("Quel est le risque incendie actuel sur la parcelle ?")
+                    page.locator('button:has-text("Envoyer"), button:has-text("Send")').first.click()
+                    page.wait_for_timeout(12000)  # réponse LLM ou mode dégradé
+                except Exception as e:
+                    print("assistant interaction failed:", e)
+
             shot(page, name)
 
         browser.close()

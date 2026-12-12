@@ -73,13 +73,24 @@ def ml_stats(ml):
     """Agrège les métriques réelles pour les tableaux du rapport."""
     comp = (ml or {}).get("model_comparison") or {}
     stats = {"trained": 0, "skipped": 0, "xgb": [], "lstm": [], "per_zone": {},
-             "horizons": {}, "shap": {}}
+             "horizons": {}, "shap": {}, "nextobs": {"n_test": [], "models": {}}}
     hz = {}  # horizon -> model -> [rmse]
     for z, res in comp.items():
         if res.get("skipped"):
             stats["skipped"] += 1
             continue
         stats["trained"] += 1
+        # --- next-observation protocol (primary, leakage-free) ---
+        no = res.get("next_observation") or {}
+        if no.get("n_test"):
+            stats["nextobs"]["n_test"].append(no["n_test"])
+            for mname, mres in (no.get("models") or {}).items():
+                t = (mres or {}).get("test") or {}
+                if t.get("rmse") is not None:
+                    stats["nextobs"]["models"].setdefault(mname, []).append(t["rmse"])
+                for f, imp in ((mres or {}).get("feature_importance") or {}).items():
+                    stats["nextobs"].setdefault("fi", {}).setdefault(f, 0)
+                    stats["nextobs"]["fi"][f] += imp
         mods = res.get("models") or {}
         xgb = mods.get("xgboost") or {}
         rec = xgb.get("recursive") or {}
@@ -115,6 +126,11 @@ def ml_stats(ml):
         for h, models in sorted(hz.items(), key=lambda kv: int(kv[0][2:]))
     }
     stats["shap"] = sorted(stats["shap"].items(), key=lambda kv: -kv[1])[:8]
+    no = stats["nextobs"]
+    no["n_test_mean"] = sum(no["n_test"]) / len(no["n_test"]) if no["n_test"] else None
+    no["means"] = {m: round(sum(v) / len(v), 4) for m, v in no["models"].items()}
+    no["fi_top"] = sorted(no.get("fi", {}).items(), key=lambda kv: -kv[1])[:8]
+    no.pop("fi", None)
     return stats
 
 
@@ -216,7 +232,7 @@ def build():
         canv.setFont("Helvetica", 8)
         canv.setFillColor(GREY)
         canv.drawString(doc_.leftMargin, 1.2 * cm,
-                        "Forest Digital Twin v2 — Parcelle Nord-Rif A1 — Rapport PFE")
+                        "Forest Digital Twin v2 — Parcelle Nord-Rif A1 — Rapport Workshop")
         canv.drawRightString(A4[0] - doc_.rightMargin, 1.2 * cm, f"Page {doc_.page}")
         canv.setStrokeColor(BORDER)
         canv.line(doc_.leftMargin, 1.55 * cm, A4[0] - doc_.rightMargin, 1.55 * cm)
@@ -401,7 +417,7 @@ def build():
         ["Indice de risque incendie", "FWI CFFDRS complet (cffdrs-fire)", "Section 7"],
         ["Alertes & commandement", "Cycle de vie + actions auditées", "Section 8"],
         ["IoT", "12 capteurs MQTT simulés étiquetés", "Section 9"],
-        ["Biodiversité", "GBIF réel, 1 500+ occurrences", "Section 10"],
+        ["Biodiversité", "GBIF réel, échantillon paginé + 558 espèces", "Section 10"],
         ["Assistant IA", "RAG Ollama + mode dégradé factuel", "Figure 11.7"],
         ["Rapport PDF", "Génération reportlab à la volée", "Figure 11.8"],
         ["Sécurité", "JWT + RBAC 3 rôles + rate limit", "Section 14"],
@@ -571,7 +587,7 @@ def build():
         ["Microsoft Planetary Computer", "Sentinel-2 L2A (STAC/COG)",
          "NDVI, NBR, NDMI par maille — scène mensuelle 2023→2026", "3 408 lignes", "observée"],
         ["Open-Meteo Archive", "API historique", "temp_c, humidity_pct, wind_kmh, precip_mm 2020→2026", "10 108 lignes", "observée"],
-        ["GBIF.org", "Occurrence search API", "faune/flore dans l'emprise", f"{bio.get('total_observations','—')} observations", "observée"],
+        ["GBIF.org", "Occurrence search API", "faune/flore dans l'emprise (échantillon paginé)", f"{bio.get('total_observations','—')} observations collectées", "observée"],
         ["Capteurs IoT", "MQTT simulé", "12 capteurs : T°, humidité, sol, fumée", "continu", "simulée — étiquetée"],
         ["Moteur de scoring", "interne", "santé, risque feu/sécheresse", "31 zones", "dérivée"],
     ], [3.4 * cm, 2.9 * cm, 4.6 * cm, 2.1 * cm, 2 * cm])
@@ -584,7 +600,9 @@ def build():
     P(f"Emprise approximative documentée : bbox (−5.36, 35.18) → (−5.24, 35.26), centre (−5.30, 35.22) "
       "— signalée « approximative » dans l'UI. Grille régulière <b>M01–M30</b> + zone englobante "
       f"<b>PARCELLE</b> ({len(zones)} zones au total), découpées par PostGIS "
-      "(<font face='Courier'>ST_Intersection</font>), ~22 ha. La météo, spatialement uniforme sur "
+      "(<font face='Courier'>ST_Intersection</font>), superficie totale <b>5 209 ha (~52 km²)</b> "
+      "mesurée par <font face='Courier'>ST_Area(geom::geography)</font> ; les 30 mailles varient "
+      "de 3,5 à 269 ha. La météo, spatialement uniforme sur "
       "cette emprise, est stockée une seule fois sur PARCELLE — choix documenté évitant ~300 000 "
       "lignes redondantes.")
     H2_("5.3 Pipeline d'ingestion satellite")
@@ -607,9 +625,11 @@ def build():
         "<b>Split chronologique</b> 70 % train / 15 % validation / 15 % test — jamais de shuffle "
         "aléatoire (fuite temporelle interdite).",
         "<b>Scalers sur train uniquement</b> — aucune statistique de test ne fuite dans la normalisation.",
-        "<b>Cibles observées uniquement</b> : les métriques RMSE/MAE ne sont calculées que sur les "
-        "dates où le NDVI provient d'une scène Sentinel-2 réelle — les jours interpolés servent "
-        "d'entrées mais jamais de cibles d'évaluation.",
+        "<b>Cibles observées uniquement</b> : les métriques ne sont calculées que sur les couples "
+        "où origine <b>et</b> cible sont des scènes Sentinel-2 réelles — les features interpolées "
+        "sont proscrites de l'évaluation (fuite documentée et corrigée).",
+        "<b>Protocole primaire next-obs</b> : prévision de la prochaine scène observée depuis les "
+        "features de la scène courante — aucune interpolation, aucune fuite.",
         "<b>Références obligatoires</b> : persistance (NDVI(t+h) ≈ NDVI(t)) et naïf saisonnier "
         "(moyenne du même mois) — un modèle qui ne bat pas les références n'est pas une contribution.",
         "<b>Horizon multi-J</b> : J+1 à J+7 par forecast récursif (sortie du modèle réinjectée comme "
@@ -632,89 +652,85 @@ def build():
         ["LSTM", "réseau de neurones (TF, seq=30j)", "capture temporelle longue"],
         ["IsolationForest", "détection d'anomalies", "contamination=0.05 déclarée"],
     ], [4 * cm, 5 * cm, 6 * cm])
-    H2_("6.4 Résultats — valeurs réelles")
-    hz1 = (st.get("horizons") or {}).get("J+1") or {}
-    if st["xgb_mean"] is not None:
-        P(f"Sur {st['trained']} zones entraînées ({st['skipped']} exclues — données insuffisantes), "
-          "RMSE moyen à l'horizon J+1 sur les cibles <b>observées</b> (n≈6-8 points de test par zone) :")
+    H2_("6.4 Protocole primaire — prévision de la prochaine scène observée")
+    P("La cadence mensuelle des scènes Sentinel-2 rend l'évaluation à pas de temps "
+      "journalier non probante : les features NDVI à lag sont interpolées entre scènes, "
+      "donc pour une date-cible observée, l'interpolation utilise la scène cible elle-même "
+      "— fuite temporelle. De plus, les couples (origine observée → cible observée) à "
+      "horizon J+1…J+7 sont quasi inexistants. Le protocole retenu comme "
+      "<b>métrique principale</b> : à chaque date de scène observée, prévoir le NDVI de la "
+      "<b>scène observée suivante</b> (~mensuelle), avec des features toutes connues à la "
+      "date d'origine — aucun interpolé, aucune fuite. L'effectif de test est faible par "
+      "construction et rapporté tel quel.")
+    no = st["nextobs"]
+    if no.get("means"):
+        P(f"Sur {st['trained']} zones entraînées ({st['skipped']} exclues), "
+          f"~{no['n_test_mean']:.0f} points de test par zone en moyenne :")
         TBL([
-            ["Modèle", "RMSE J+1 (test observé)", "n moyen / zone", "Lecture"],
-            ["XGBoost", f"{st['xgb_mean']:.4f}", "≈ 7", "meilleur modèle ML"],
-            ["LSTM", f"{st['lstm_mean']:.4f}" if st["lstm_mean"] else "—", "≈ 6",
-             "sous-performe — rapporté tel quel"],
-            ["Naïf saisonnier", f"{hz1.get('seasonal_naive','—')}", "≈ 7", "référence"],
-            ["Persistance", f"{hz1.get('persistence','—')}", "≈ 7", "référence"],
-        ], [3.6 * cm, 4 * cm, 2.6 * cm, 4.8 * cm])
-        P("<b>Lecture honnête — le paradoxe de la persistance.</b> La persistance "
-          "(NDVI(t+h) ≈ NDVI(t)) obtient un RMSE très faible — mais sur seulement "
-          "<b>n≈7 cibles observées par zone</b>, là où le NDVI interpolé entre deux scènes "
-          "mensuelles est quasi identique à l'observation réelle. C'est un artefact du "
-          "faible échantillonnage, pas une supériorité : à horizon long (J+7), la récursion "
-          "du modèle dégrade mécaniquement sa prévision alors que la persistance reste "
-          "constante. Le tableau multi-horizons ci-dessous rend cette dynamique visible.")
-        H2_("6.4.1 RMSE moyen par horizon (toutes zones)")
-        hz_rows = [["Horizon"]]
-        models_cols = ["xgboost", "lstm", "seasonal_naive", "persistence"]
-        labels = {"xgboost": "XGBoost (récursif)", "lstm": "LSTM",
-                  "seasonal_naive": "Naïf saisonnier", "persistence": "Persistance"}
-        for h in ("J+1", "J+2", "J+3", "J+4", "J+5", "J+6", "J+7"):
-            row = [h]
-            for m in models_cols:
-                v = (st["horizons"].get(h) or {}).get(m)
-                row.append(f"{v:.4f}" if isinstance(v, float) else "—")
-            hz_rows.append(row)
-        TBL(hz_rows, [2.6 * cm] + [3.1 * cm] * 4)
-        P("XGBoost récursif : la sortie J est réinjectée comme lag pour J+1 — d'où la "
-          "dégradation progressive visible de J+1 à J+7. Le LSTM n'est évalué qu'à J+1 "
-          "(protocole direct, pas de forecast récursif pour ce modèle).")
-        # Détail par zone (top 8 par RMSE J+1)
-        rows = []
-        for z, r in sorted(st["per_zone"].items(),
-                           key=lambda kv: (kv[1].get("J+1") is None, kv[1].get("J+1") or 9))[:8]:
-            j1, j3, j7 = r.get("J+1"), r.get("J+3"), r.get("J+7")
-            rows.append([z,
-                         f"{j1:.4f}" if j1 is not None else "—",
-                         f"{j3:.4f}" if j3 is not None else "—",
-                         f"{j7:.4f}" if j7 is not None else "—"])
-        if rows:
-            H2_("6.4.2 Détail par maille — 8 meilleures (XGBoost récursif)")
-            TBL([["Maille", "RMSE J+1", "RMSE J+3", "RMSE J+7"]] + rows,
-                [3 * cm, 3.5 * cm, 3.5 * cm, 3.5 * cm])
-    else:
-        P("Résultats non disponibles à la génération de ce rapport.")
-    H2_("6.5 Explicabilité — SHAP")
-    P("SHAP (TreeExplainer) sur XGBoost, importance moyenne agrégée sur les 23 zones "
-      "entraînées — top 8 features :")
+            ["Modèle", "RMSE moyen (test next-obs)", "Lecture"],
+            ["Persistance (NDVI scène courante)", f"{no['means'].get('persistence','—')}", "référence"],
+            ["Naïf saisonnier", f"{no['means'].get('seasonal_naive','—')}", "référence"],
+            ["XGBoost", f"{no['means'].get('xgboost','—')}", "modèle proposé"],
+        ], [6 * cm, 4.5 * cm, 4.5 * cm])
+        P("<b>Lecture honnête :</b> sur ~7 points de test par zone, les écarts entre modèle "
+          "et références sont dans le bruit statistique — <b>aucune supériorité n'est "
+          "revendiquée</b>. La valeur du système est ailleurs : pipeline reproductible, "
+          "protocole sans fuite, explicabilité et suivi MLflow.")
+    H2_("6.4.1 Features next-obs — importance moyenne XGBoost")
+    P("Agrégation sur les zones (importances normalisées) :")
+    if no.get("fi_top"):
+        TBL([["Rang", "Feature", "Importance moyenne"]] +
+            [[str(i + 1), f"<font face='Courier'>{f}</font>", f"{imp:.3f}"]
+             for i, (f, imp) in enumerate(no["fi_top"])],
+            [1.6 * cm, 8 * cm, 5.4 * cm])
+    P("La météo des 30 jours précédents (température, précipitations, vent) et la "
+      "saisonnalité dominent — cohérent : entre deux scènes, c'est le climat qui pilote "
+      "l'évolution du NDVI, pas le NDVI récent lui-même.")
+    H2_("6.5 Évaluation journalière J+1…J+7 — indicative")
+    P("Par complétude, les modèles journaliers (XGBoost récursif, LSTM) sont désormais "
+      "évalués uniquement sur les couples où <b>origine et cible sont toutes deux des "
+      "scènes observées</b> — quasi vide avec une cadence mensuelle :")
+    hz_rows = [["Horizon", "XGBoost réc.", "LSTM", "Saisonnier", "Persistance"]]
+    models_cols = ["xgboost", "lstm", "seasonal_naive", "persistence"]
+    for h in ("J+1", "J+2", "J+3", "J+4", "J+5", "J+6", "J+7"):
+        row = [h]
+        for m in models_cols:
+            v = (st["horizons"].get(h) or {}).get(m)
+            row.append(f"{v:.4f}" if isinstance(v, float) else "—")
+        hz_rows.append(row)
+    TBL(hz_rows, [2.6 * cm] + [3.1 * cm] * 4)
+    P("Les métriques journalières historiques (cibles interpolées) sont conservées dans "
+      "<font face='Courier'>model_comparison.json</font> à titre indicatif — non probantes "
+      "en raison de la fuite d'interpolation documentée ci-dessus.")
+    H2_("6.6 Explicabilité — SHAP")
+    P("SHAP (TreeExplainer) sur le modèle journalier XGBoost, importance moyenne agrégée "
+      "sur les zones entraînées — top 8 features (indicatif, modèle journalier) :")
     if st["shap"]:
         TBL([["Rang", "Feature", "Importance moyenne (|SHAP|)"]] +
             [[str(i + 1), f"<font face='Courier'>{f}</font>", f"{imp:.5f}"]
              for i, (f, imp) in enumerate(st["shap"])],
             [1.6 * cm, 7 * cm, 6.4 * cm])
-    P("Lecture : les lags NDVI (<font face='Courier'>ndvi_lag1/2/3/7</font>) concentrent "
-      "l'essentiel de l'importance — persistance spectrale — suivis de la saisonnalité "
-      "(<font face='Courier'>doy_cos</font>, <font face='Courier'>doy_sin</font>). "
-      "La météo (<font face='Courier'>temp_c</font>, humidité, précipitations) module "
-      "le signal sans le dominer à l'horizon J+1 — cohérent avec la physiologie "
-      "végétale et la granularité mensuelle des observations.")
-    H2_("6.6 Anomalies")
+    H2_("6.7 Anomalies")
     P("IsolationForest (contamination=0.05) détecte ~70 anomalies par zone. Le paramètre "
       "<b>0.05 est une hypothèse du modèle, pas un constat</b> — mentionné explicitement dans "
       "les résultats pour éviter toute surinterprétation.")
-    H2_("6.7 Suivi MLflow")
+    H2_("6.8 Suivi MLflow")
     P("Chaque entraînement est loggé dans MLflow (run par zone) : paramètres, liste des features, "
       "métriques de validation. Le tracking URI <font face='Courier'>file://mlruns</font> permet "
       "une revue locale des expériences.")
-    H2_("6.8 Interprétation des résultats")
-    P("Les résultats confirment deux enseignements :")
-    P("<b>(i) La persistance spectrale domine.</b> Les lags NDVI concentrent l'essentiel de "
-      "l'importance SHAP — la dynamique mensuelle de la parcelle est avant tout un processus "
-      "lent où l'état récent est le meilleur prédicteur du proche avenir. La météo module "
-      "ce signal sans le dominer à l'horizon J+1.")
-    P("<b>(ii) Le volume de cibles observées est le goulot.</b> Une scène mensuelle donne "
-      "~48 points bruts, ~34 après split et interpolation — insuffisant pour qu'un LSTM "
-      "profond exploite sa capacité. XGBoost, plus parcimonieux, s'en sort mieux. "
-      "Ce constat, plutôt que masqué, oriente les perspectives : densifier la couverture "
-      "(toutes acquisitions Sentinel-2, capteurs in situ) plutôt qu'alourdir le modèle.")
+    H2_("6.9 Interprétation des résultats")
+    P("Trois enseignements, rapportés sans arrangement :")
+    P("<b>(i) Le protocole sans fuite est démontré.</b> La tâche « prochaine scène observée » "
+      "utilise uniquement des features connues à la date d'origine — aucune interpolation "
+      "n'intervient. C'est la seule évaluation statistiquement propre possible avec une "
+      "cadence mensuelle.")
+    P("<b>(ii) La cadence mensuelle est le goulot.</b> ~45 scènes sur 3 ans donnent ~7 points "
+      "de test par zone : insuffisant pour distinguer un modèle de ses références. La "
+      "perspective évidente est de densifier la couverture (toutes acquisitions Sentinel-2, "
+      "capteurs in situ) plutôt qu'alourdir le modèle.")
+    P("<b>(iii) La valeur du système est méthodologique.</b> Traçabilité intégrale, évaluation "
+      "sans fuite, références obligatoires, explicabilité et reproductibilité — le projet "
+      "documente honnêtement ce que les données permettent et ne permettent pas de conclure.")
     SP(10)
 
     # ---- FWI ----
@@ -751,9 +767,9 @@ def build():
       f"<b>{k.get('active_alerts','—')} alertes actives</b>, santé moyenne "
       f"<b>{k.get('health_score','—')}/100</b>, risque feu max "
       f"<b>{k.get('fire_risk_max','—')}</b>, risque sécheresse max "
-      f"<b>{k.get('drought_risk_max','—')}</b>. Les 17 alertes créées lors du refresh "
-      "couvrent principalement le risque sécheresse — cohérent avec la saison et "
-      "les chroniques pluviométriques 2025-2026.")
+      f"<b>{k.get('drought_risk_max','—')}</b>. Le scoring compares le NDVI/NDMI courant à la "
+      "climatologie du même mois calendaire (~4 ans) — la senescence hivernale n'est plus "
+      "comptée comme stress hydrique ; seul l'écart réel aux normales fait monter le risque.")
 
     # ---- IOT ----
     H1("9. IoT — capteurs simulés sur MQTT")
@@ -768,7 +784,9 @@ def build():
     # ---- BIODIVERSITE ----
     H1("10. Biodiversité — GBIF")
     P(f"Le pipeline <font face='Courier'>ingest_gbif.py</font> interroge l'API GBIF sur l'emprise "
-      f"de la parcelle : <b>{bio.get('total_observations', '—')} observations</b>, "
+      f"de la parcelle : <b>{bio.get('total_observations', '—')} occurrences collectées</b> "
+      "(échantillon paginé — la route API limite à 300 lignes/page et le pipeline s'arrête à "
+      "la limite configurée, ce qui est assumé et documenté), "
       f"<b>{bio.get('distinct_species', '—')} espèces distinctes</b>, "
       f"{len(bio.get('by_kingdom') or [])} règnes représentés. Données réelles, "
       "visualisées en points sur la carte et en synthèse par règne.")
@@ -941,7 +959,7 @@ def build():
     TBL([
         ["Terme", "Définition"],
         ["NDVI", "Normalized Difference Vegetation Index — vitalité végétale (B8−B4)/(B8+B4)"],
-        ["NBR / NDMI", "Indices brûilés / humidité, Sentinel-2"],
+        ["NBR / NDMI", "Indices brûlés / humidité, Sentinel-2"],
         ["FWI", "Fire Weather Index — indice CFFDRS de danger d'incendie"],
         ["FFMC/DMC/DC/ISI/BUI", "Codes intermédiaires de la chaîne FWI"],
         ["L2A", "Niveau de traitement Sentinel-2 (reflectances de surface BOA)"],
