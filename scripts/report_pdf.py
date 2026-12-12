@@ -20,7 +20,7 @@ OUT = DOCS / "RAPPORT.pdf"
 IDENTITE = {
     "etablissement": "INTELLCAP — Workshop Projet",
     "auteur": "Ilham EL-BARAKA",
-    "encadrant": "Encadrant : M. Melchisédek SINKONDO",
+    "encadrant": "Chef de projet : M. Melchisédek SINKONDO",
     "diplome": "Ingénieur IA & Big Data — 5ᵉ année",
     "mention": "Workshop en entreprise — INTELLCAP",
 }
