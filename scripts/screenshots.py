@@ -13,17 +13,28 @@ OUT = Path(__file__).parent.parent / "docs" / "screenshots"
 OUT.mkdir(parents=True, exist_ok=True)
 
 PAGES = [
-    ("login", "/login", False),
-    ("dashboard", "/", True),
-    ("carte", "/map", True),
-    ("alertes", "/alerts", True),
-    ("labo-ml", "/lab", True),
-    ("simulateur-3d", "/simulator", True),
-    ("biodiversite", "/biodiversity", True),
-    ("assistant", "/assistant", True),
-    ("rapports", "/reports", True),
-    ("demo", "/demo", True),
+    ("dashboard", "/"),
+    ("carte", "/map"),
+    ("alertes", "/alerts"),
+    ("labo-ml", "/lab"),
+    ("simulateur-3d", "/simulator"),
+    ("biodiversite", "/biodiversity"),
+    ("assistant", "/assistant"),
+    ("rapports", "/reports"),
+    ("demo", "/demo"),
 ]
+
+# sélecteurs à attendre avant capture (preuve que la page est peuplée)
+WAIT_FOR = {
+    "/map": ".maplibregl-canvas",
+    "/simulator": "canvas",
+    "/lab": "table, canvas, svg",
+}
+
+
+def shot(page, name):
+    page.screenshot(path=str(OUT / f"{name}.png"), full_page=False)
+    print("captured", name)
 
 
 def main():
@@ -32,26 +43,34 @@ def main():
             browser = p.chromium.launch(channel="msedge")
         except Exception:
             browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": 1600, "height": 950}, device_scale_factor=1.5)
+        ctx = browser.new_context(
+            viewport={"width": 1680, "height": 1000},
+            device_scale_factor=2,  # rendu net pour impression PDF
+        )
         page = ctx.new_page()
 
-        # login
+        # ---- login ----
         page.goto(f"{BASE}/login", wait_until="networkidle")
-        page.wait_for_timeout(800)
-        page.screenshot(path=str(OUT / "01-login.png"), full_page=False)
+        page.wait_for_timeout(1200)
+        shot(page, "01-login")
 
         page.fill('input[type="email"], input[name="email"]', "admin@forest.local")
         page.fill('input[type="password"]', "Admin2026!")
         page.click('button[type="submit"], button:has-text("Connect")')
-        page.wait_for_url("**/", timeout=15000)
-        page.wait_for_timeout(2500)
+        page.wait_for_url("**/", timeout=20000)
+        page.wait_for_timeout(3000)
 
-        for name, route, _ in PAGES[1:]:
+        for name, route in PAGES:
             page.goto(f"{BASE}{route}", wait_until="networkidle")
-            page.wait_for_timeout(2500)  # laisse les cartes/charts se charger
-            safe = name.replace("/", "_")
-            page.screenshot(path=str(OUT / f"{safe}.png"), full_page=False)
-            print("captured", name)
+            sel = WAIT_FOR.get(route)
+            if sel:
+                try:
+                    page.wait_for_selector(sel, timeout=15000)
+                except Exception:
+                    pass
+            # laisse charts (animations) + tuiles carte se stabiliser
+            page.wait_for_timeout(4000 if route in ("/map", "/simulator") else 3000)
+            shot(page, name)
 
         browser.close()
 

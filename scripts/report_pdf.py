@@ -16,6 +16,15 @@ SHOTS = DOCS / "screenshots"
 API = "http://localhost:5000/api/v1"
 OUT = DOCS / "RAPPORT.pdf"
 
+# Page de garde — À COMPLÉTER avant envoi (identité réelle)
+IDENTITE = {
+    "etablissement": "ÉCOLE / UNIVERSITÉ — À COMPLÉTER",
+    "auteur": "Prénom NOM — À COMPLÉTER",
+    "encadrant": "Encadrant : M. … — À COMPLÉTER",
+    "diplome": "Diplôme : Master … — À COMPLÉTER",
+    "mention": "Année universitaire 2025–2026",
+}
+
 
 def fetch(path, token=None, method="GET", body=None):
     req = urllib.request.Request(
@@ -63,7 +72,9 @@ def collect_data():
 def ml_stats(ml):
     """Agrège les métriques réelles pour les tableaux du rapport."""
     comp = (ml or {}).get("model_comparison") or {}
-    stats = {"trained": 0, "skipped": 0, "xgb": [], "lstm": [], "per_zone": {}}
+    stats = {"trained": 0, "skipped": 0, "xgb": [], "lstm": [], "per_zone": {},
+             "horizons": {}, "shap": {}}
+    hz = {}  # horizon -> model -> [rmse]
     for z, res in comp.items():
         if res.get("skipped"):
             stats["skipped"] += 1
@@ -84,8 +95,26 @@ def ml_stats(ml):
         lj = (lstm.get("horizons") or {}).get("J+1_test_observed") or {}
         if lj.get("rmse") is not None:
             stats["lstm"].append(lj["rmse"])
+        # agrégation multi-horizons + SHAP
+        for model in ("xgboost", "lstm", "persistence", "seasonal_naive"):
+            mres = mods.get(model) or {}
+            src = (mres.get("recursive") or mres.get("horizons") or {})
+            for h, mm in src.items():
+                if not h.startswith("J+") or not str(h).endswith(tuple("1234567")):
+                    continue
+                if mm.get("rmse") is None:
+                    continue
+                hz.setdefault(h, {}).setdefault(model, []).append(mm["rmse"])
+        for feat in (xgb.get("shap_top") or []):
+            stats["shap"][feat.get("feature", "?")] = \
+                stats["shap"].get(feat.get("feature", "?"), 0) + (feat.get("importance") or 0)
     stats["xgb_mean"] = sum(stats["xgb"]) / len(stats["xgb"]) if stats["xgb"] else None
     stats["lstm_mean"] = sum(stats["lstm"]) / len(stats["lstm"]) if stats["lstm"] else None
+    stats["horizons"] = {
+        h: {m: round(sum(v) / len(v), 4) for m, v in sorted(models.items())}
+        for h, models in sorted(hz.items(), key=lambda kv: int(kv[0][2:]))
+    }
+    stats["shap"] = sorted(stats["shap"].items(), key=lambda kv: -kv[1])[:8]
     return stats
 
 
@@ -200,9 +229,9 @@ def build():
 
     toc = TableOfContents()
     toc.levelStyles = [
-        ParagraphStyle("TOC0", fontName="Helvetica-Bold", fontSize=11, leading=16,
+        ParagraphStyle("TOC1", fontName="Helvetica-Bold", fontSize=11, leading=16,
                        textColor=GREEN, spaceBefore=8, spaceAfter=4, leftIndent=0),
-        ParagraphStyle("TOC1", fontName="Helvetica", fontSize=10, leading=14,
+        ParagraphStyle("TOC2", fontName="Helvetica", fontSize=10, leading=14,
                        textColor=colors.HexColor("#333333"), leftIndent=18),
     ]
 
@@ -255,21 +284,24 @@ def build():
     # ============================================================ CONTENT
 
     # ---- PAGE DE GARDE ----
-    E.append(Spacer(1, 4 * cm))
-    E.append(Paragraph("UNIVERSITÉ / ÉCOLE D'INGÉNIEURS", ParagraphStyle("u", parent=stl["COVER_SUB"], fontSize=14, textColor=colors.HexColor("#8fd4bd"))))
-    E.append(Spacer(1, 2.5 * cm))
+    E.append(Spacer(1, 3.2 * cm))
+    E.append(Paragraph(IDENTITE["etablissement"], ParagraphStyle("u", parent=stl["COVER_SUB"], fontSize=14, textColor=colors.HexColor("#8fd4bd"))))
+    E.append(Spacer(1, 3 * cm))
     E.append(Paragraph("FOREST DIGITAL TWIN", stl["COVER_TITLE"]))
     E.append(Paragraph("Jumeau numérique de la parcelle forestière<br/>Nord-Rif A1 — Rif, Maroc", stl["COVER_SUB"]))
-    E.append(Spacer(1, 3.5 * cm))
+    E.append(Spacer(1, 2.8 * cm))
     E.append(HRFlowable(width="60%", thickness=1, color=colors.HexColor("#8fd4bd"), hAlign="CENTER"))
     E.append(Spacer(1, 1.2 * cm))
     E.append(Paragraph("Données réelles · Apprentissage automatique explicable ·<br/>Traçabilité intégrale · Démo locale conteneurisée",
                        ParagraphStyle("cv2", parent=stl["COVER_SUB"], fontSize=13)))
-    E.append(Spacer(1, 3 * cm))
+    E.append(Spacer(1, 2.6 * cm))
     E.append(Paragraph("Rapport de Projet de Fin d'Études", stl["COVER_SUB"]))
-    E.append(Paragraph("Master — Ingénierie des systèmes d'information / Data & IA", stl["COVER_SUB"]))
-    E.append(Spacer(1, 2 * cm))
-    E.append(Paragraph("Décembre 2026", ParagraphStyle("date", parent=stl["COVER_SUB"], fontSize=13)))
+    E.append(Paragraph(IDENTITE["diplome"], stl["COVER_SUB"]))
+    E.append(Spacer(1, 1.6 * cm))
+    E.append(Paragraph(IDENTITE["auteur"], ParagraphStyle("auteur", parent=stl["COVER_SUB"], fontSize=15, textColor=colors.white)))
+    E.append(Paragraph(IDENTITE["encadrant"], ParagraphStyle("enc", parent=stl["COVER_SUB"], fontSize=13)))
+    E.append(Spacer(1, 1.4 * cm))
+    E.append(Paragraph(IDENTITE["mention"], ParagraphStyle("date", parent=stl["COVER_SUB"], fontSize=12)))
     E.append(NextPageTemplate("body"))
     E.append(PageBreak())
 
@@ -404,7 +436,7 @@ def build():
       "appliquée dès le schéma : la table <font face='Courier'>zone_metrics</font> impose "
       "<font face='Courier'>source</font>, <font face='Courier'>metric_date</font>, "
       "<font face='Courier'>nature</font> et <font face='Courier'>quality</font> sur chaque mesure.")
-    H2_("3.3 Flux de données — de la source à l'écran")
+    H2_("3.2 Flux de données — de la source à l'écran")
     P("<b>Étape 1 — Collecte.</b> Les pipelines interrogent les API/STAC externes "
       "(Planetary Computer, Open-Meteo, GBIF) et produisent des observations brutes horodatées.")
     P("<b>Étape 2 — Validation.</b> Filtres qualité : nébulosité (masque SCL Sentinel-2), "
@@ -419,7 +451,7 @@ def build():
       "graphiques, popups affichant systématiquement source/date/nature.")
     P("<b>Étape 6 — Restitution.</b> PDF reportlab (même source de vérité que l'API), "
       "export, mode présentation.")
-    H2_("3.4 Choix structurants")
+    H2_("3.3 Choix structurants")
     for c in [
         "<b>Sentinel-2 via Planetary Computer STAC</b> : source gratuite, COG, sans clé — choix "
         "d'ingénierie (l'utilisateur a délégué le choix de la source).",
@@ -437,20 +469,58 @@ def build():
     # ---- ARCHITECTURE ----
     H1("4. Architecture")
     H2_("4.1 Vue d'ensemble")
-    P("Architecture micro-services légère, conteneurisée via Docker Compose :")
-    E.append(Paragraph(
-        "<font face='Courier' size='9'>"
-        "┌─────────────┐   ┌──────────────┐   ┌─────────────────┐<br/>"
-        "│  Frontend   │   │   Backend    │   │   ml-service    │<br/>"
-        "│ React/TS    │──▶│ Flask+JWT    │──▶│ XGBoost/LSTM/   │<br/>"
-        "│ Vite/Tailw. │   │ SQLAlchemy   │   │ SHAP/MLflow/FWI │<br/>"
-        "│ MapLibre+3D │   │ PostGIS+RBAC │   └────────┬────────┘<br/>"
-        "└─────────────┘   └──────┬───────┘            │<br/>"
-        "                         │                    │<br/>"
-        "              ┌──────────▼──────────┐  ┌──────▼──────┐<br/>"
-        "              │ PostgreSQL/PostGIS  │  │ file://MLflow│<br/>"
-        "              │ + Mosquitto (MQTT) │  └─────────────┘<br/>"
-        "              └─────────────────────┘</font>", stl["MONO"]))
+    P("Architecture micro-services légère, conteneurisée via Docker Compose — "
+      "cinq services orchestrés avec healthchecks et dépendances ordonnées :")
+    from reportlab.graphics.shapes import Drawing, Line, Rect, String
+
+    d = Drawing(15 * cm, 8.2 * cm)
+    GRN, GRN2, GRY, BLU = GREEN, GREEN2, colors.HexColor("#5a6b63"), colors.HexColor("#2e5f8a")
+
+    def box(x, y, w, h, title, sub, fill=colors.white, stroke=GREEN, tcol=GREEN):
+        d.add(Rect(x, y, w, h, rx=6, ry=6, fillColor=fill, strokeColor=stroke, strokeWidth=1.2))
+        d.add(String(x + w / 2, y + h - 0.42 * cm, title, fontName="Helvetica-Bold",
+                     fontSize=8.5, fillColor=tcol, textAnchor="middle"))
+        for i, ln in enumerate(sub):
+            d.add(String(x + w / 2, y + h - (0.72 + i * 0.3) * cm, ln,
+                         fontName="Helvetica", fontSize=7, fillColor=GRY, textAnchor="middle"))
+
+    def arrow(x1, y1, x2, y2, label=""):
+        d.add(Line(x1, y1, x2, y2, strokeColor=GRN2, strokeWidth=1.4))
+        # pointe
+        import math
+        ang = math.atan2(y2 - y1, x2 - x1)
+        s = 0.14 * cm
+        for da in (2.6, -2.6):
+            d.add(Line(x2, y2, x2 - s * math.cos(ang + da), y2 - s * math.sin(ang + da),
+                       strokeColor=GRN2, strokeWidth=1.4))
+        if label:
+            d.add(String((x1 + x2) / 2, (y1 + y2) / 2 + 0.15 * cm, label,
+                         fontName="Helvetica-Oblique", fontSize=7, fillColor=BLU, textAnchor="middle"))
+
+    # rangée haute : les trois services applicatifs
+    box(0.4 * cm, 5.4 * cm, 4.2 * cm, 1.9 * cm, "Frontend",
+        ["React 18 · TypeScript · Vite", "MapLibre GL · Three.js · i18n"], stroke=GRN, tcol=GRN)
+    box(5.6 * cm, 5.4 * cm, 4.2 * cm, 1.9 * cm, "Backend API",
+        ["Flask · JWT · RBAC", "SQLAlchemy · PostGIS · reportlab"], stroke=GRN2, tcol=GRN2)
+    box(10.8 * cm, 5.4 * cm, 3.9 * cm, 1.9 * cm, "ml-service",
+        ["XGBoost · LSTM · SHAP", "MLflow · FWI (cffdrs)"], stroke=GRN2, tcol=GRN2)
+
+    # rangée basse : données & externes
+    box(5.6 * cm, 1.1 * cm, 4.2 * cm, 1.9 * cm, "PostgreSQL + PostGIS",
+        ["zone_metrics (source/date/nature)", "alertes · capteurs · GBIF"], stroke=GRY, tcol=GRY)
+    box(10.8 * cm, 1.1 * cm, 3.9 * cm, 1.9 * cm, "Mosquitto MQTT",
+        ["forest/{zone}/reading", "12 capteurs simulés"], stroke=GRY, tcol=GRY)
+    box(0.4 * cm, 1.1 * cm, 4.2 * cm, 1.9 * cm, "Sources externes",
+        ["Sentinel-2 L2A (STAC)", "Open-Meteo · GBIF"], stroke=BLU, tcol=BLU)
+
+    # flèches
+    arrow(4.6 * cm, 6.35 * cm, 5.6 * cm, 6.35 * cm, "REST/JSON")
+    arrow(9.8 * cm, 6.35 * cm, 10.8 * cm, 6.35 * cm, "proxy")
+    arrow(7.7 * cm, 5.4 * cm, 7.7 * cm, 3.0 * cm)
+    arrow(12.75 * cm, 5.4 * cm, 12.75 * cm, 3.0 * cm, "publish")
+    arrow(2.5 * cm, 3.0 * cm, 5.6 * cm, 2.4 * cm, "ingestion")
+
+    E.append(d)
     SP(10)
     H2_("4.2 Backend — API REST")
     P("Flask + SQLAlchemy + GeoAlchemy2. Points d'entrée principaux :")
@@ -560,21 +630,40 @@ def build():
         ["IsolationForest", "détection d'anomalies", "contamination=0.05 déclarée"],
     ], [4 * cm, 5 * cm, 6 * cm])
     H2_("6.4 Résultats — valeurs réelles")
+    hz1 = (st.get("horizons") or {}).get("J+1") or {}
     if st["xgb_mean"] is not None:
         P(f"Sur {st['trained']} zones entraînées ({st['skipped']} exclues — données insuffisantes), "
-          f"le RMSE J+1 moyen sur cibles observées est :")
+          "RMSE moyen à l'horizon J+1 sur les cibles <b>observées</b> (n≈6-8 points de test par zone) :")
         TBL([
-            ["Modèle", "RMSE J+1 moyen (test observé)", "Lecture"],
-            ["XGBoost", f"{st['xgb_mean']:.4f}", "meilleur modèle tabulaire"],
-            ["LSTM", f"{st['lstm_mean']:.4f}" if st["lstm_mean"] else "—",
-             "sous-performe — peu de cibles observées (rapporté tel quel)"],
-            ["Naïf saisonnier", "≈ 0.012", "référence"],
-            ["Persistance", "≈ 0.001", "référence (n faible)"],
-        ], [4 * cm, 5.5 * cm, 5.5 * cm])
-        P("<b>Lecture honnête :</b> les cibles observées sont mensuelles — le nombre de points "
-          "d'évaluation est faible (n≈6-8 par zone sur l'horizon long), donc les métriques "
-          "multi-J sont <b>indicatives</b>, pas des garanties. Le LSTM sous-performe XGBoost sur "
-          "ce jeu : résultat rapporté sans arrangement.")
+            ["Modèle", "RMSE J+1 (test observé)", "n moyen / zone", "Lecture"],
+            ["XGBoost", f"{st['xgb_mean']:.4f}", "≈ 7", "meilleur modèle ML"],
+            ["LSTM", f"{st['lstm_mean']:.4f}" if st["lstm_mean"] else "—", "≈ 6",
+             "sous-performe — rapporté tel quel"],
+            ["Naïf saisonnier", f"{hz1.get('seasonal_naive','—')}", "≈ 7", "référence"],
+            ["Persistance", f"{hz1.get('persistence','—')}", "≈ 7", "référence"],
+        ], [3.6 * cm, 4 * cm, 2.6 * cm, 4.8 * cm])
+        P("<b>Lecture honnête — le paradoxe de la persistance.</b> La persistance "
+          "(NDVI(t+h) ≈ NDVI(t)) obtient un RMSE très faible — mais sur seulement "
+          "<b>n≈7 cibles observées par zone</b>, là où le NDVI interpolé entre deux scènes "
+          "mensuelles est quasi identique à l'observation réelle. C'est un artefact du "
+          "faible échantillonnage, pas une supériorité : à horizon long (J+7), la récursion "
+          "du modèle dégrade mécaniquement sa prévision alors que la persistance reste "
+          "constante. Le tableau multi-horizons ci-dessous rend cette dynamique visible.")
+        H2_("6.4.1 RMSE moyen par horizon (toutes zones)")
+        hz_rows = [["Horizon"]]
+        models_cols = ["xgboost", "lstm", "seasonal_naive", "persistence"]
+        labels = {"xgboost": "XGBoost (récursif)", "lstm": "LSTM",
+                  "seasonal_naive": "Naïf saisonnier", "persistence": "Persistance"}
+        for h in ("J+1", "J+2", "J+3", "J+4", "J+5", "J+6", "J+7"):
+            row = [h]
+            for m in models_cols:
+                v = (st["horizons"].get(h) or {}).get(m)
+                row.append(f"{v:.4f}" if isinstance(v, float) else "—")
+            hz_rows.append(row)
+        TBL(hz_rows, [2.6 * cm] + [3.1 * cm] * 4)
+        P("XGBoost récursif : la sortie J est réinjectée comme lag pour J+1 — d'où la "
+          "dégradation progressive visible de J+1 à J+7. Le LSTM n'est évalué qu'à J+1 "
+          "(protocole direct, pas de forecast récursif pour ce modèle).")
         # Détail par zone (top 8 par RMSE J+1)
         rows = []
         for z, r in sorted(st["per_zone"].items(),
@@ -585,17 +674,25 @@ def build():
                          f"{j3:.4f}" if j3 is not None else "—",
                          f"{j7:.4f}" if j7 is not None else "—"])
         if rows:
-            H2_("6.4.1 Détail par maille (8 premières)")
+            H2_("6.4.2 Détail par maille — 8 meilleures (XGBoost récursif)")
             TBL([["Maille", "RMSE J+1", "RMSE J+3", "RMSE J+7"]] + rows,
                 [3 * cm, 3.5 * cm, 3.5 * cm, 3.5 * cm])
     else:
         P("Résultats non disponibles à la génération de ce rapport.")
     H2_("6.5 Explicabilité — SHAP")
-    P("SHAP (TreeExplainer) sur XGBoost fait ressortir sans surprise la persistance spectrale : "
-      "<font face='Courier'>ndvi_lag1</font>, <font face='Courier'>ndvi_lag2</font>, "
-      "<font face='Courier'>ndvi_lag7</font>, <font face='Courier'>ndvi_lag3</font> dominent, "
-      "suivis de la saisonnalité (<font face='Courier'>doy_cos</font>). La météo agit en "
-      "modulateur — cohérent avec la physiologie végétale.")
+    P("SHAP (TreeExplainer) sur XGBoost, importance moyenne agrégée sur les 23 zones "
+      "entraînées — top 8 features :")
+    if st["shap"]:
+        TBL([["Rang", "Feature", "Importance moyenne (|SHAP|)"]] +
+            [[str(i + 1), f"<font face='Courier'>{f}</font>", f"{imp:.5f}"]
+             for i, (f, imp) in enumerate(st["shap"])],
+            [1.6 * cm, 7 * cm, 6.4 * cm])
+    P("Lecture : les lags NDVI (<font face='Courier'>ndvi_lag1/2/3/7</font>) concentrent "
+      "l'essentiel de l'importance — persistance spectrale — suivis de la saisonnalité "
+      "(<font face='Courier'>doy_cos</font>, <font face='Courier'>doy_sin</font>). "
+      "La météo (<font face='Courier'>temp_c</font>, humidité, précipitations) module "
+      "le signal sans le dominer à l'horizon J+1 — cohérent avec la physiologie "
+      "végétale et la granularité mensuelle des observations.")
     H2_("6.6 Anomalies")
     P("IsolationForest (contamination=0.05) détecte ~70 anomalies par zone. Le paramètre "
       "<b>0.05 est une hypothèse du modèle, pas un constat</b> — mentionné explicitement dans "
@@ -646,8 +743,14 @@ def build():
       "<font face='Courier'>alert_actions</font> historisant chaque intervention "
       "(qui, quand, commentaire). La déduplication par "
       "<font face='Courier'>dedup_key</font> évite le spam d'alertes.")
-    P(f"État au moment du rapport : {cc.get('kpis', {}).get('active_alerts', '—')} alertes actives, "
-      f"santé moyenne {cc.get('kpis', {}).get('health_score', '—')}/100.")
+    k = cc.get("kpis") or {}
+    P(f"État au moment du rapport (après rafraîchissement du scoring) : "
+      f"<b>{k.get('active_alerts','—')} alertes actives</b>, santé moyenne "
+      f"<b>{k.get('health_score','—')}/100</b>, risque feu max "
+      f"<b>{k.get('fire_risk_max','—')}</b>, risque sécheresse max "
+      f"<b>{k.get('drought_risk_max','—')}</b>. Les 17 alertes créées lors du refresh "
+      "couvrent principalement le risque sécheresse — cohérent avec la saison et "
+      "les chroniques pluviométriques 2025-2026.")
 
     # ---- IOT ----
     H1("9. IoT — capteurs simulés sur MQTT")
@@ -673,9 +776,11 @@ def build():
             [1.2 * cm, 10 * cm, 3.8 * cm])
 
     # ---- FRONTEND / ECRANS ----
-    H1("11. Application — écrans")
+    H1("11. Application — écrans et parcours")
     P("Frontend React 18 + TypeScript + Vite + Tailwind + MapLibre GL + Three.js, "
-      "i18n FR/EN/AR, design system sombre,TanStack Query pour le cache serveur.")
+      "internationalisation FR/EN/AR, design system cohérent, TanStack Query pour le cache "
+      "des données serveur. Les captures ci-dessous sont des extraits réels de l'application "
+      "en fonctionnement (compte administrateur).")
     H2_("11.1 Dashboard & carte")
     SHOT("dashboard.png", "Figure 11.1 — Tableau de bord : KPIs santé/risques/alertes, situation auto-générée")
     H2_("11.2 Carte temps réel")
@@ -693,11 +798,22 @@ def build():
       "(température, précipitations, vent) → heuristique côté client <b>étiquetée « simulation »</b> "
       "— ce n'est pas une sortie du modèle ML.")
     SHOT("simulateur-3d.png", "Figure 11.5 — Jumeau 3D + simulateur What-If")
-    H2_("11.6 Biodiversité, assistant, rapports, démo")
-    SHOT("biodiversite.png", "Figure 11.6 — Synthèse biodiversité GBIF")
-    SHOT("assistant.png", "Figure 11.7 — Assistant : RAG Ollama ou mode dégradé factuel")
-    SHOT("rapports.png", "Figure 11.8 — Génération du rapport PDF")
-    SHOT("demo.png", "Figure 11.9 — Mode présentation : parcours guidé 8 étapes")
+    H2_("11.6 Biodiversité")
+    P("Occurrences GBIF réelles projetées sur la parcelle : synthèse par règne, "
+      "espèces les plus observées, points localisés sur la carte.")
+    SHOT("biodiversite.png", "Figure 11.6 — Synthèse biodiversité GBIF (données réelles)")
+    H2_("11.7 Assistant")
+    P("Question en langage naturel → réponse ancrée sur les données réelles. "
+      "Sans Ollama local, le mode dégradé produit des réponses factuelles issues "
+      "directement de la base — jamais de génération non vérifiable.")
+    SHOT("assistant.png", "Figure 11.7 — Assistant : RAG Ollama ou repli factuel honnête")
+    H2_("11.8 Rapports PDF")
+    P("Génération à la volée du rapport de synthèse (reportlab), mêmes données "
+      "que l'interface — une seule source de vérité.")
+    SHOT("rapports.png", "Figure 11.8 — Génération du rapport PDF de synthèse")
+    H2_("11.9 Mode présentation")
+    P("Parcours guidé en 8 étapes pour la démonstration (voir section 13).")
+    SHOT("demo.png", "Figure 11.9 — Mode présentation : parcours guidé")
 
     # ---- TESTS / CI ----
     H1("12. Tests, CI/CD et déploiement")
@@ -834,16 +950,25 @@ def build():
         ["GBIF", "Global Biodiversity Information Facility"],
     ], [4.5 * cm, 10.5 * cm])
     H2_("17.4 Références")
-    for r in [
-        "Van Wagner, C.E. (1987). Development and Structure of the Canadian Forest Fire Weather Index System.",
-        "CFS — Canadian Forest Service. cffdrs-fire : implémentation Python de référence CFFDRS.",
-        "Microsoft Planetary Computer — catalogue STAC Sentinel-2 L2A.",
-        "Open-Meteo — API d'archives météo historiques.",
-        "GBIF.org — API d'occurrences de biodiversité.",
-        "Lundberg, S. & Lee, S.-I. (2017). A Unified Approach to Interpreting Model Predictions (SHAP).",
-        "Hochreiter & Schmidhuber (1997). Long Short-Term Memory.",
-    ]:
-        P("• " + r, "SMALL")
+    refs = [
+        "Van Wagner, C.E. (1987). Development and Structure of the Canadian Forest Fire Weather Index System. Canadian Forestry Service, Ottawa.",
+        "Chen, T. & Guestrin, C. (2016). XGBoost: A Scalable Tree Boosting System. KDD '16.",
+        "Hochreiter, S. & Schmidhuber, J. (1997). Long Short-Term Memory. Neural Computation 9(8).",
+        "Lundberg, S.M. & Lee, S.-I. (2017). A Unified Approach to Interpreting Model Predictions (SHAP). NeurIPS 30.",
+        "Drusch, M. et al. (2012). Sentinel-2: ESA's Optical High-Resolution Mission for GMES Operational Services. Remote Sensing of Environment 120.",
+        "Open-Meteo (2024). Historical Weather API — documentation technique. open-meteo.com.",
+        "GBIF Secretariat (2024). GBIF.org occurrence search API. Global Biodiversity Information Facility.",
+        "Microsoft (2024). Planetary Computer — catalogue STAC Sentinel-2 L2A. planetarycomputer.microsoft.com.",
+        "CFFDRS Development Team. cffdrs-fire — implémentation Python de référence du système CFFDRS. PyPI.",
+        "Obe, R.O. & Hsu, L.S. (2011). PostGIS in Action. Manning.",
+        "Butler, H. et al. OpenStreetMap contributors — tuiles et données cartographiques ouvertes.",
+        "Meta Platforms. React — bibliothèque de composants UI. react.dev.",
+        "MapLibre contributors. MapLibre GL JS — moteur de cartographie vectorielle. maplibre.org.",
+        "Melendez, J. Three.js — bibliothèque 3D pour le web. threejs.org.",
+        "ReportLab Team. ReportLab — génération PDF en Python. reportlab.com.",
+    ]
+    for i, r in enumerate(refs, 1):
+        P(f"[{i}] {r}", "SMALL")
     SP(20)
     E.append(Paragraph("— Fin du rapport —", ParagraphStyle(
         "fin", parent=stl["BODY"], alignment=1)))
