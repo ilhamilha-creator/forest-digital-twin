@@ -72,8 +72,9 @@ def collect_data():
 def ml_stats(ml):
     """Agrège les métriques réelles pour les tableaux du rapport."""
     comp = (ml or {}).get("model_comparison") or {}
-    stats = {"trained": 0, "skipped": 0, "xgb": [], "lstm": [], "per_zone": {},
-             "horizons": {}, "shap": {}, "nextobs": {"n_test": [], "models": {}}}
+    stats = {"trained": 0, "skipped": 0, "xgb": [], "lstm": [], "xgb_j1_daily": [],
+             "per_zone": {}, "horizons": {}, "shap": {},
+             "nextobs": {"n_test": [], "models": {}}}
     hz = {}  # horizon -> model -> [rmse]
     for z, res in comp.items():
         if res.get("skipped"):
@@ -102,6 +103,9 @@ def ml_stats(ml):
         j1 = rec.get("J+1") or (xgb.get("horizons") or {}).get("J+1_test") or {}
         if j1.get("rmse") is not None:
             stats["xgb"].append(j1["rmse"])
+        jd = (xgb.get("horizons") or {}).get("J+1") or {}
+        if jd.get("rmse") is not None:
+            stats["xgb_j1_daily"].append(jd["rmse"])
         lstm = mods.get("lstm") or {}
         lj = (lstm.get("horizons") or {}).get("J+1_test_observed") or {}
         if lj.get("rmse") is not None:
@@ -121,6 +125,8 @@ def ml_stats(ml):
                 stats["shap"].get(feat.get("feature", "?"), 0) + (feat.get("importance") or 0)
     stats["xgb_mean"] = sum(stats["xgb"]) / len(stats["xgb"]) if stats["xgb"] else None
     stats["lstm_mean"] = sum(stats["lstm"]) / len(stats["lstm"]) if stats["lstm"] else None
+    stats["xgb_j1_daily_mean"] = (sum(stats["xgb_j1_daily"]) / len(stats["xgb_j1_daily"])
+                                if stats["xgb_j1_daily"] else None)
     stats["horizons"] = {
         h: {m: round(sum(v) / len(v), 4) for m, v in sorted(models.items())}
         for h, models in sorted(hz.items(), key=lambda kv: int(kv[0][2:]))
@@ -688,21 +694,27 @@ def build():
       "saisonnalité dominent — cohérent : entre deux scènes, c'est le climat qui pilote "
       "l'évolution du NDVI, pas le NDVI récent lui-même.")
     H2_("6.5 Évaluation journalière J+1…J+7 — indicative")
-    P("Par complétude, les modèles journaliers (XGBoost récursif, LSTM) sont désormais "
-      "évalués uniquement sur les couples où <b>origine et cible sont toutes deux des "
-      "scènes observées</b> — quasi vide avec une cadence mensuelle :")
-    hz_rows = [["Horizon", "XGBoost réc.", "LSTM", "Saisonnier", "Persistance"]]
-    models_cols = ["xgboost", "lstm", "seasonal_naive", "persistence"]
-    for h in ("J+1", "J+2", "J+3", "J+4", "J+5", "J+6", "J+7"):
-        row = [h]
-        for m in models_cols:
-            v = (st["horizons"].get(h) or {}).get(m)
-            row.append(f"{v:.4f}" if isinstance(v, float) else "—")
-        hz_rows.append(row)
-    TBL(hz_rows, [2.6 * cm] + [3.1 * cm] * 4)
-    P("Les métriques journalières historiques (cibles interpolées) sont conservées dans "
-      "<font face='Courier'>model_comparison.json</font> à titre indicatif — non probantes "
-      "en raison de la fuite d'interpolation documentée ci-dessus.")
+    P("Sur le panneau journalier, très peu de couples <b>origine + cible</b> sont des "
+      "scènes observées à la fois (cadence mensuelle) : les évaluations multi-horizons "
+      "récursives ne sont donc pas computables. Les seules métriques journalières "
+      "disponibles sont les suivantes :")
+    xj = st.get("xgb_j1_daily_mean")
+    lm = st.get("lstm_mean")
+    TBL([
+        ["Modèle", "Protocole / horizon", "RMSE moyen", "n", "Statut"],
+        ["XGBoost (sortie directe)", "J+1, cibles interpolées", f"{xj:.4f}" if xj else "—",
+         "~208 pts/zone", "indicatif — interpolation"],
+        ["LSTM (récursif)", "J+1, cibles observées", f"{lm:.4f}" if lm else "—",
+         "~6 pts/zone", "indicatif — features interpolées"],
+        ["Persistance / naïf saisonnier / XGBoost récursif",
+         "J+1…J+7, cibles observées", "non évalué", "0",
+         "aucun couple observé à cadence journalière"],
+    ], [3.6 * cm, 3.6 * cm, 2.2 * cm, 2.2 * cm, 4 * cm])
+    P("Ces chiffres ne sont <b>pas probants</b> : les cibles interpolées ou les features "
+      "à lag interpolés réintroduisent la fuite documentée en 6.3. La métrique de "
+      "référence reste le tableau next-obs de 6.4. Les anciennes métriques "
+      "journalières (cibles interpolées) restent dans "
+      "<font face='Courier'>model_comparison.json</font> à titre d'historique.")
     H2_("6.6 Explicabilité — SHAP")
     P("SHAP (TreeExplainer) sur le modèle journalier XGBoost, importance moyenne agrégée "
       "sur les zones entraînées — top 8 features (indicatif, modèle journalier) :")
@@ -798,7 +810,7 @@ def build():
             [1.2 * cm, 10 * cm, 3.8 * cm])
 
     # ---- FRONTEND / ECRANS ----
-    H1("11. Application — écrans et parcours")
+    H1("11. Écrans et parcours de l'application")
     P("Frontend React 18 + TypeScript + Vite + Tailwind + MapLibre GL + Three.js, "
       "internationalisation FR/EN/AR, design system cohérent, TanStack Query pour le cache "
       "des données serveur. Les captures ci-dessous sont des extraits réels de l'application "

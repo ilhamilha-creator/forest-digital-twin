@@ -61,27 +61,29 @@ popup et chaque graphique.
 - Emprise approximative documentée : bbox `(-5.36, 35.18) → (-5.24, 35.26)`,
   centre `(-5.30, 35.22)` — signalée dans l'interface.
 - Grille régulière **M01–M30** + zone englobante **PARCELLE**, découpées par
-  PostGIS (`ST_Intersection`), ~22 ha au total.
+  PostGIS (`ST_Intersection`). Superficie réelle mesurée par `ST_Area` :
+  **≈ 5 209 ha (~52 km²)** pour la parcelle ; mailles de 3,5 à 269 ha.
 - La météo est stockée une fois sur PARCELLE (valeur uniforme documentée)
   pour éviter 300k lignes redondantes — répliquée côté ML.
 
 ## 5. Modèles ML — évaluation honnête
 
-**Protocole** : split chronologique 70/15/15 (train/val/test), aucun shuffle,
-scalers sur train uniquement, métriques calculées **uniquement sur les dates
-où le NDVI a été réellement observé** (scènes Sentinel-2) — les jours
-interpolés ne gonflent pas les scores.
+**Protocole primaire « next-observation »** (sans fuite) : à chaque date de
+scène satellite observée, les features sont limitées aux données connues à la
+date d'origine (NDVI courant, météo 30 j, saisonnalité) et la cible est la
+**prochaine scène réellement observée** — aucune interpolation n'intervient.
 
-| Modèle | Rôle | Résultat (ex. zone M02) |
+| Modèle | Rôle | RMSE moyen (23 zones, n=161 pts test) |
 |---|---|---|
-| Persistance | Référence naïve J+1..J+7 | RMSE ≈ 0.0009 (n=7 observées) |
-| Naïf saisonnier | Moyenne du même mois | RMSE ≈ 0.0124 (n=208) |
-| **XGBoost** | Meilleur modèle tabulaire | RMSE J+1 ≈ 0.0013 test, SHAP explicable |
-| **LSTM** (TF, seq=30j) | Deep learning | RMSE J+1 ≈ 0.0196 test observé |
+| **XGBoost** | Meilleur modèle tabulaire | **0.0246** — meilleur des 3 |
+| Naïf saisonnier | Référence saisonnière | 0.0366 |
+| Persistance | Référence naïve | 0.0507 |
+| LSTM (TF, seq=30j) | Deep learning, panneau journalier | RMSE J+1 ≈ 0.0209 test observé — **indicatif** (features interpolées) |
 | IsolationForest | Détection d'anomalies | contamination=0.05 **paramètre déclaré**, ~70 anomalies/zone |
 
-**SHAP (XGBoost, zone M02)** : `ndvi_lag1`, `ndvi_lag2`, `ndvi_lag7`,
-`ndvi_lag3`, `doy_cos` — la persistance spectrale domine, puis la saisonnalité.
+**SHAP (XGBoost, agrégé 23 zones, next-obs)** : `temp_mean30`,
+`precip_sum30`, `wind_mean30`, `precip_sum7`, `doy_cos` — le climat des
+30 derniers jours domine, puis la saisonnalité.
 
 **FWI (CFFDRS)** : implémentation de référence `cffdrs-fire`
 (FFMC→DMC→DC→ISI→BUI→FWI→DSR), chaîne journalière sur 2 527 jours de météo

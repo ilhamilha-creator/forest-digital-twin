@@ -31,6 +31,12 @@ WAIT_FOR = {
     "/lab": "table, canvas, svg",
 }
 
+# scroll vertical avant capture (px) — pour montrer les sections basses
+SCROLL_Y = {
+    "/lab": 700,      # descendre sous le tableau FWI vers les modèles
+    "/alerts": 300,
+}
+
 
 def shot(page, name):
     page.screenshot(path=str(OUT / f"{name}.png"), full_page=False)
@@ -69,7 +75,13 @@ def main():
                 except Exception:
                     pass
             # laisse charts (animations) + tuiles carte se stabiliser
-            page.wait_for_timeout(6000 if route in ("/map", "/simulator") else 3000)
+            page.wait_for_timeout(11000 if route in ("/map", "/simulator") else 4000)
+
+            # scroll éventuel pour cadrer la section utile
+            sy = SCROLL_Y.get(route)
+            if sy:
+                page.mouse.wheel(0, sy)
+                page.wait_for_timeout(1500)
 
             # assistant : poser une vraie question pour montrer une réponse
             if route == "/assistant":

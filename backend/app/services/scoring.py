@@ -5,6 +5,7 @@ Thresholds are configurable (admin-editable later via /api/v1/admin/thresholds).
 Every alert carries values + thresholds + factor contributions.
 """
 
+import os
 import statistics
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -27,6 +28,12 @@ THRESHOLDS = {
     "fwi_high": 30.0,
     "fwi_critical": 50.0,
 }
+
+# Seuils d'alerte configurables par variables d'environnement — les valeurs
+# sont reprises dans le payload de chaque alerte créée (traçabilité).
+ALERT_FIRE_THRESHOLD = float(os.environ.get("ALERT_FIRE_THRESHOLD", "50"))
+ALERT_DROUGHT_THRESHOLD = float(os.environ.get("ALERT_DROUGHT_THRESHOLD", "50"))
+ALERT_CRITICAL_THRESHOLD = float(os.environ.get("ALERT_CRITICAL_THRESHOLD", "70"))
 
 RISK_LEVELS = ["low", "moderate", "high", "critical"]
 
@@ -195,14 +202,17 @@ def refresh_all(ref_date: date | None = None) -> dict:
         summary["zones"] += 1
 
         # Alert rules — fire risk high/critical, drought stress
-        if score["risk_fire"] >= 50:
-            sev = AlertSeverity.CRITICAL if score["risk_fire"] >= 70 else AlertSeverity.HIGH
+        if score["risk_fire"] >= ALERT_FIRE_THRESHOLD:
+            sev = (AlertSeverity.CRITICAL if score["risk_fire"] >= ALERT_CRITICAL_THRESHOLD
+                   else AlertSeverity.HIGH)
             a = maybe_create_alert(
                 zone, AlertType.FIRE_RISK, sev,
                 f"Risque incendie {sev.value} — {zone.name}",
                 {
                     "values": score["factors"],
-                    "thresholds": THRESHOLDS,
+                    "thresholds": {**THRESHOLDS, "alert_fire": ALERT_FIRE_THRESHOLD,
+                                   "alert_drought": ALERT_DROUGHT_THRESHOLD,
+                                   "alert_critical": ALERT_CRITICAL_THRESHOLD},
                     "contributions": {
                         "temp_c": "température",
                         "humidity_pct": "humidité",
@@ -216,14 +226,17 @@ def refresh_all(ref_date: date | None = None) -> dict:
             )
             if a:
                 summary["alerts_created"] += 1
-        if score["risk_drought"] >= 50:
-            sev = AlertSeverity.CRITICAL if score["risk_drought"] >= 70 else AlertSeverity.HIGH
+        if score["risk_drought"] >= ALERT_DROUGHT_THRESHOLD:
+            sev = (AlertSeverity.CRITICAL if score["risk_drought"] >= ALERT_CRITICAL_THRESHOLD
+                   else AlertSeverity.HIGH)
             a = maybe_create_alert(
                 zone, AlertType.DROUGHT_STRESS, sev,
                 f"Stress hydrique {sev.value} — {zone.name}",
                 {
                     "values": score["factors"],
-                    "thresholds": THRESHOLDS,
+                    "thresholds": {**THRESHOLDS, "alert_fire": ALERT_FIRE_THRESHOLD,
+                                   "alert_drought": ALERT_DROUGHT_THRESHOLD,
+                                   "alert_critical": ALERT_CRITICAL_THRESHOLD},
                     "scores": {"fire": score["risk_fire"], "drought": score["risk_drought"]},
                     "nature": "observed",
                 },
