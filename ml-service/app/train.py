@@ -299,6 +299,8 @@ def train_nextobs(panel: pd.DataFrame, zone_code: str) -> dict:
     Origins = observed scene dates; target = NDVI of the following observed
     scene (~monthly cadence). n is small by construction — reported honestly.
     """
+    if panel.empty or "ndvi_observed" not in panel.columns:
+        return {"skipped": "empty_panel"}
     obs = panel[panel["ndvi_observed"]]
     if len(obs) < 12:
         return {"skipped": "insufficient_observations", "n_origins": len(obs)}
@@ -409,6 +411,11 @@ def main():
     print(f"FWI: max={fwi_summary.get('fwi_max')}, days={fwi_summary.get('n_days')}")
 
     zones = sorted(df.zone_code.unique())
+    zones_env = os.environ.get("ML_ZONES")
+    if zones_env:
+        keep = set(zones_env.split(","))
+        zones = [z for z in zones if z in keep]
+        print(f"ML_ZONES filter -> {len(zones)} zones")
     all_results = {}
     for zc in zones:
         print(f"training zone {zc}…")
@@ -418,7 +425,8 @@ def main():
         all_results[zc] = res
         print(f"  -> {res.get('n_test', 0)} test points")
 
-    out_path = os.path.join(RESULTS_DIR, "model_comparison.json")
+    out_path = os.environ.get(
+        "ML_OUT", os.path.join(RESULTS_DIR, "model_comparison.json"))
     with open(out_path, "w") as f:
         json.dump(all_results, f, indent=2, default=str)
     print(f"results → {out_path}")

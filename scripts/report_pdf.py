@@ -324,7 +324,7 @@ def build():
     E.append(Spacer(1, 2 * cm))
     E.append(HRFlowable(width="60%", thickness=1, color=colors.HexColor("#8fd4bd"), hAlign="CENTER"))
     E.append(Spacer(1, 0.9 * cm))
-    E.append(Paragraph("Données réelles · Apprentissage automatique explicable ·<br/>Traçabilité intégrale · Démo locale conteneurisée",
+    E.append(Paragraph("Données environnementales réelles · ML explicable ·<br/>Traçabilité intégrale · Démo locale",
                        ParagraphStyle("cv2", parent=stl["COVER_SUB"], fontSize=13)))
     E.append(Spacer(1, 2.2 * cm))
     E.append(Paragraph("Rapport de Workshop Projet", stl["COVER_SUB"]))
@@ -343,7 +343,8 @@ def build():
       "un jumeau numérique complet de la parcelle forestière Nord-Rif A1 (Rif, Maroc). "
       "Contrairement aux itérations précédentes du projet — qui reposaient sur des données "
       "simulées et des chiffres non reproductibles — cette version est construite sur des "
-      "<b>données réelles et traçables</b> : imagerie Sentinel-2 L2A, archives météo "
+      "<b>données environnementales réelles et traçables</b> (les capteurs IoT sont "
+      "simulés et étiquetés) : imagerie Sentinel-2 L2A, archives météo "
       "Open-Meteo, occurrences biodiversité GBIF.")
     P("Chaque mesure stockée en base de données porte obligatoirement sa "
       "<b>source</b>, sa <b>date d'acquisition</b> et sa <b>nature</b> "
@@ -925,7 +926,9 @@ def build():
     # ---- CONCLUSION ----
     H1("16. Conclusion et perspectives")
     P("Forest Digital Twin v2 démontre qu'un jumeau numérique forestier crédible est réalisable "
-      "sur données 100 % réelles et traçables, avec un ML évalué sans fuite temporelle et "
+      "sur des données environnementales réelles et traçables — capteurs IoT simulés et "
+      "étiquetés — avec un protocole ML corrigé contre la fuite temporelle (interpolation "
+      "exclue de l'évaluation) et "
       "explicable. Le projet couvre l'ensemble du cycle — ingestion, scoring, prévision, "
       "visualisation 2D/3D, IoT, assistant, restitution PDF — conteneurisé et reproductible.")
     P("<b>Perspectives :</b> MNT Copernicus DEM pour un vrai relief 3D ; ingestion Sentinel-2 "
@@ -946,7 +949,7 @@ def build():
         "docker compose exec backend python -m app.pipeline.ingest_gbif<br/>"
         "docker compose exec backend python -m app.pipeline.iot_sim --once<br/>"
         "docker compose exec ml python -m app.train<br/><br/>"
-        "→ http://localhost:5173 — admin@forest.local / Agent2026! / Chercheur2026!</font>",
+        "→ http://localhost:5173 — comptes de démonstration : voir tableau 17.2</font>",
         stl["MONO"]))
     H2_("17.2 Comptes de démonstration")
     TBL([
