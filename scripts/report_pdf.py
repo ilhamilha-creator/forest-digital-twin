@@ -18,11 +18,11 @@ OUT = DOCS / "RAPPORT.pdf"
 
 # Page de garde — À COMPLÉTER avant envoi (identité réelle)
 IDENTITE = {
-    "etablissement": "ÉCOLE / UNIVERSITÉ — À COMPLÉTER",
-    "auteur": "Prénom NOM — À COMPLÉTER",
-    "encadrant": "Encadrant : M. … — À COMPLÉTER",
-    "diplome": "Diplôme : Master … — À COMPLÉTER",
-    "mention": "Année universitaire 2025–2026",
+    "etablissement": "INTELLCAP — Workshop Projet",
+    "auteur": "Ilham EL-BARAKA",
+    "encadrant": "Encadrant : M. Melchisédek SINKONDO",
+    "diplome": "Ingénieur IA & Big Data — 5ᵉ année",
+    "mention": "Workshop en entreprise — INTELLCAP",
 }
 
 
@@ -311,7 +311,7 @@ def build():
     E.append(Paragraph("Données réelles · Apprentissage automatique explicable ·<br/>Traçabilité intégrale · Démo locale conteneurisée",
                        ParagraphStyle("cv2", parent=stl["COVER_SUB"], fontSize=13)))
     E.append(Spacer(1, 2.2 * cm))
-    E.append(Paragraph("Rapport de Projet de Fin d'Études", stl["COVER_SUB"]))
+    E.append(Paragraph("Rapport de Workshop Projet", stl["COVER_SUB"]))
     E.append(Paragraph(IDENTITE["diplome"], stl["COVER_SUB"]))
     E.append(Spacer(1, 1.2 * cm))
     E.append(Paragraph(IDENTITE["auteur"], ParagraphStyle("auteur", parent=stl["COVER_SUB"], fontSize=15, textColor=colors.white)))
