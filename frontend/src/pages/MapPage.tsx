@@ -1,9 +1,10 @@
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PARCEL_BBOX, PARCEL_CENTER, PARCEL_GEOJSON } from "../lib/parcel";
+import { useLatestMetrics, useZonesGeoJSON } from "../lib/queries";
+import { PARCEL_BBOX, PARCEL_CENTER } from "../lib/parcel";
 
 const LAYER_KEYS = [
   "satellite",
@@ -17,20 +18,40 @@ const LAYER_KEYS = [
 ] as const;
 type LayerKey = (typeof LAYER_KEYS)[number];
 
-/** Dark basemap matching the design tokens; satellite tiles added in Phase 2. */
 const DARK_STYLE =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 const LIGHT_STYLE =
   "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
 
+const SATELLITE_TILES =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+/** NDVI → color (vegetation gradient, daltonism-friendly-ish + legend labels). */
+const NDVI_STOPS: [number, string][] = [
+  [0.0, "#8a5a2b"],
+  [0.2, "#c9a86a"],
+  [0.4, "#7ba05b"],
+  [0.6, "#3f7d4e"],
+  [0.8, "#2c6b4f"],
+];
+
+function ndviColorExpr(): maplibregl.ExpressionSpecification {
+  const expr: unknown[] = ["interpolate", ["linear"], ["get", "ndvi_value"]];
+  for (const [v, c] of NDVI_STOPS) expr.push(v, c);
+  return expr as maplibregl.ExpressionSpecification;
+}
+
 export default function MapPage() {
   const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const [ready, setReady] = useState(false);
+  const [styleReady, setStyleReady] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
-    satellite: false,
-    ndvi: false,
+    satellite: true,
+    ndvi: true,
     ndmi: false,
     nbr: false,
     risk: false,
@@ -38,8 +59,37 @@ export default function MapPage() {
     alerts: false,
     biodiversity: false,
   });
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
+  const zonesQuery = useZonesGeoJSON();
+  const metricsQuery = useLatestMetrics();
+
+  // Merge zone geometry + latest NDVI value into one GeoJSON for choropleth
+  const zonesNdvi = useMemo(() => {
+    if (!zonesQuery.data) return null;
+    const ndviByZone = new Map<string, { v: number; date: string; nature: string }>();
+    for (const m of metricsQuery.data ?? []) {
+      if (m.metric === "ndvi") ndviByZone.set(m.zone_id, { v: m.value, date: m.date, nature: m.nature });
+    }
+    return {
+      type: "FeatureCollection" as const,
+      features: zonesQuery.data.features
+        .filter((f) => f.properties.code !== "PARCELLE")
+        .map((f) => {
+          const m = ndviByZone.get(f.properties.id);
+          return {
+            ...f,
+            properties: {
+              ...f.properties,
+              ndvi_value: m?.v ?? null,
+              ndvi_date: m?.date ?? null,
+              ndvi_nature: m?.nature ?? null,
+            },
+          };
+        }),
+    };
+  }, [zonesQuery.data, metricsQuery.data]);
+
+  // Basemap init
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
@@ -51,25 +101,7 @@ export default function MapPage() {
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     map.addControl(new maplibregl.ScaleControl(), "bottom-left");
-
-    map.on("load", () => {
-      map.addSource("parcel", { type: "geojson", data: PARCEL_GEOJSON });
-      map.addLayer({
-        id: "parcel-fill",
-        type: "fill",
-        source: "parcel",
-        paint: { "fill-color": "#6fb3a2", "fill-opacity": 0.08 },
-      });
-      map.addLayer({
-        id: "parcel-line",
-        type: "line",
-        source: "parcel",
-        paint: { "line-color": "#6fb3a2", "line-width": 2, "line-dasharray": [2, 1] },
-      });
-      // dashed = approximate parcel pending official geometry
-      setReady(true);
-    });
-
+    map.on("load", () => setStyleReady(true));
     mapRef.current = map;
     return () => {
       map.remove();
@@ -77,34 +109,153 @@ export default function MapPage() {
     };
   }, []);
 
-  // Theme switch — swap basemap style, keep camera
+  // Basemap swap on theme change — re-add data layers after style reload
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !ready) return;
+    if (!map || !styleReady) return;
+    setStyleReady(false);
     map.setStyle(theme === "dark" ? DARK_STYLE : LIGHT_STYLE);
     map.once("style.load", () => {
-      map.addSource("parcel", { type: "geojson", data: PARCEL_GEOJSON });
-      map.addLayer({
-        id: "parcel-fill",
-        type: "fill",
-        source: "parcel",
-        paint: { "fill-color": "#6fb3a2", "fill-opacity": 0.08 },
-      });
+      addDataLayers(map);
+      setStyleReady(true);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme]);
+
+  const addDataLayers = (map: maplibregl.Map) => {
+    // Satellite imagery (Esri World Imagery, free for demo)
+    map.addSource("satellite", {
+      type: "raster",
+      tiles: [SATELLITE_TILES],
+      tileSize: 256,
+      attribution: "Esri World Imagery",
+      maxzoom: 18,
+    });
+    map.addLayer({
+      id: "satellite-layer",
+      type: "raster",
+      source: "satellite",
+      layout: { visibility: layers.satellite ? "visible" : "none" },
+    });
+
+    // Parcel outline (approximate — dashed)
+    if (zonesQuery.data?.parcel) {
+      map.addSource("parcel", { type: "geojson", data: zonesQuery.data.parcel });
       map.addLayer({
         id: "parcel-line",
         type: "line",
         source: "parcel",
         paint: { "line-color": "#6fb3a2", "line-width": 2, "line-dasharray": [2, 1] },
       });
-    });
-  }, [theme, ready]);
+    }
+
+    // Zone meshes
+    if (zonesNdvi) {
+      map.addSource("zones", { type: "geojson", data: zonesNdvi });
+      map.addLayer({
+        id: "zones-fill",
+        type: "fill",
+        source: "zones",
+        paint: {
+          "fill-color": layers.ndvi ? ndviColorExpr() : "#6fb3a2",
+          "fill-opacity": layers.ndvi ? 0.55 : 0.08,
+        },
+      });
+      map.addLayer({
+        id: "zones-line",
+        type: "line",
+        source: "zones",
+        paint: { "line-color": "#0c1512", "line-width": 0.6 },
+      });
+
+      // Click → zone KPI popup
+      map.on("click", "zones-fill", (e) => {
+        const feat = e.features?.[0];
+        if (!feat) return;
+        const p = feat.properties as Record<string, unknown>;
+        new maplibregl.Popup({ closeButton: true, maxWidth: "280px" })
+          .setLngLat(e.lngLat)
+          .setHTML(
+            `<div style="font-family:sans-serif;font-size:12px">
+              <b>${p.code} — ${p.name}</b><br/>
+              Surface : ${p.area_ha ? Number(p.area_ha).toFixed(1) : "—"} ha<br/>
+              NDVI (${p.ndvi_date ?? "—"}) : <b>${
+                p.ndvi_value != null ? Number(p.ndvi_value).toFixed(3) : "—"
+              }</b><br/>
+              <span style="opacity:.7">source: Sentinel-2 L2A · ${p.ndvi_nature ?? ""}</span>
+            </div>`,
+          )
+          .addTo(map);
+      });
+      map.on("mouseenter", "zones-fill", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "zones-fill", () => {
+        map.getCanvas().style.cursor = "";
+      });
+    }
+  };
+
+  // Add/update data layers when data or toggles change
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+
+    if (map.getLayer("satellite-layer")) {
+      map.setLayoutProperty(
+        "satellite-layer",
+        "visibility",
+        layers.satellite ? "visible" : "none",
+      );
+    }
+    if (map.getLayer("zones-fill") && zonesNdvi) {
+      map.setPaintProperty(
+        "zones-fill",
+        "fill-color",
+        layers.ndvi ? ndviColorExpr() : "#6fb3a2",
+      );
+      map.setPaintProperty(
+        "zones-fill",
+        "fill-opacity",
+        layers.ndvi ? 0.55 : 0.08,
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layers, zonesNdvi, styleReady]);
+
+  // First data arrival after style ready
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReady || map.getSource("zones")) return;
+    addDataLayers(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styleReady, zonesNdvi]);
 
   const toggleLayer = (k: LayerKey) =>
     setLayers((prev) => ({ ...prev, [k]: !prev[k] }));
 
+  const dataState = zonesQuery.isLoading
+    ? "loading"
+    : zonesQuery.isError
+      ? "error"
+      : zonesNdvi?.features.length
+        ? "ready"
+        : "empty";
+
   return (
     <div className="relative h-full w-full" dir={i18n.dir()}>
       <div ref={containerRef} className="absolute inset-0" />
+
+      {dataState === "loading" && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-bg/60 text-sm text-text-muted">
+          Chargement des zones…
+        </div>
+      )}
+      {dataState === "empty" && (
+        <div className="absolute inset-x-4 top-16 z-10 mx-auto w-fit rounded-lg border border-border bg-surface/95 px-4 py-2 text-sm text-text-muted">
+          Aucune donnée satellite ingérée — lancez le pipeline (Phase 2).
+        </div>
+      )}
 
       {/* Layer panel */}
       <aside className="absolute start-3 top-3 w-52 rounded-lg border border-border bg-surface/90 p-3 backdrop-blur">
@@ -129,8 +280,32 @@ export default function MapPage() {
             </li>
           ))}
         </ul>
-        <p className="mt-3 border-t border-border pt-2 text-[10px] leading-snug text-text-muted">
-          {PARCEL_BBOX.join(", ")} — emprise approximative
+
+        {layers.ndvi && (
+          <div className="mt-3 border-t border-border pt-2">
+            <div className="mb-1 text-[10px] uppercase text-text-muted">NDVI</div>
+            <div
+              className="h-2 w-full rounded"
+              style={{
+                background: `linear-gradient(to right, ${NDVI_STOPS.map(([, c]) => c).join(",")})`,
+              }}
+            />
+            <div className="mt-0.5 flex justify-between text-[9px] text-text-muted">
+              <span>0.0</span>
+              <span>0.4</span>
+              <span>0.8</span>
+            </div>
+            {metricsQuery.data?.find((m) => m.metric === "ndvi") && (
+              <p className="mt-1 text-[10px] text-text-muted">
+                {t("dataNature.observed")} · Sentinel-2 L2A ·{" "}
+                {metricsQuery.data.find((m) => m.metric === "ndvi")?.date}
+              </p>
+            )}
+          </div>
+        )}
+
+        <p className="mt-2 border-t border-border pt-2 text-[10px] leading-snug text-text-muted">
+          emprise approximative {PARCEL_BBOX.map((v) => v.toFixed(2)).join(", ")}
         </p>
       </aside>
 
@@ -143,14 +318,16 @@ export default function MapPage() {
           {theme === "dark" ? "☀" : "☾"}
         </button>
         <button className="rounded px-2 py-1 text-start text-xs text-text-muted hover:bg-surface-raised">
-          {t("map.measure")}
+          {t("map.compare")}
         </button>
-        <button className="rounded px-2 py-1 text-start text-xs text-text-muted hover:bg-surface-raised">
-          {t("map.draw")}
-        </button>
-        <button className="rounded px-2 py-1 text-start text-xs text-text-muted hover:bg-surface-raised">
-          {t("map.export")}
-        </button>
+        <select
+          value={selectedDate ?? ""}
+          onChange={(e) => setSelectedDate(e.target.value || null)}
+          className="rounded border border-border bg-bg px-1 py-1 text-xs text-text"
+          aria-label="date"
+        >
+          <option value="">{t("map.compare")}</option>
+        </select>
       </div>
     </div>
   );

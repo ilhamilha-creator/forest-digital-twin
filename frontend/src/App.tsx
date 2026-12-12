@@ -4,6 +4,7 @@ import AppLayout from "./components/AppLayout";
 import { useAuthStore } from "./lib/authStore";
 import DashboardPage from "./pages/DashboardPage";
 import LoginPage from "./pages/LoginPage";
+import AlertsPage from "./pages/AlertsPage";
 import MapPage from "./pages/MapPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 
@@ -26,7 +27,7 @@ export default function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="map" element={<MapPage />} />
-        <Route path="alerts" element={<PlaceholderPage titleKey="nav.alerts" />} />
+        <Route path="alerts" element={<AlertsPage />} />
         <Route path="simulator" element={<PlaceholderPage titleKey="nav.simulator" />} />
         <Route path="biodiversity" element={<PlaceholderPage titleKey="nav.biodiversity" />} />
         <Route path="lab" element={<PlaceholderPage titleKey="nav.lab" />} />

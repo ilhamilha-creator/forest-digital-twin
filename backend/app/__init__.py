@@ -3,7 +3,11 @@ import os
 from flask import Flask, jsonify
 from flask_cors import CORS
 
+from app.api import admin as admin_bp
+from app.api import alerts as alerts_bp
 from app.api import auth as auth_bp
+from app.api import command as command_bp
+from app.api import data as data_bp
 from app.config import config_by_name
 from app.extensions import db, jwt, limiter, migrate
 
@@ -28,6 +32,10 @@ def create_app(
     )
 
     app.register_blueprint(auth_bp.bp)
+    app.register_blueprint(data_bp.bp)
+    app.register_blueprint(alerts_bp.bp)
+    app.register_blueprint(admin_bp.bp)
+    app.register_blueprint(command_bp.bp)
 
     @app.get("/api/v1/health")
     def health():

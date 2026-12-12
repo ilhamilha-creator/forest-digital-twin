@@ -17,7 +17,7 @@ docker compose exec backend python -m app.seed   # comptes démo
 | Frontend   | http://localhost:5173      |
 | Backend    | http://localhost:5000      |
 | API ML     | http://localhost:5001      |
-| PostGIS    | localhost:5432             |
+| PostGIS    | localhost:5433             |
 | MQTT       | localhost:1883 / 9001 (WS) |
 
 Comptes démo : `admin@forest.local` / `agent@forest.local` / `researcher@forest.local` (mot de passe dans `backend/app/seed.py`).
