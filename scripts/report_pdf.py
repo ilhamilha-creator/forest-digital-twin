@@ -227,13 +227,26 @@ def build():
         PageTemplate(id="body", frames=[frame_main], onPage=on_body),
     ])
 
-    toc = TableOfContents()
+    toc = TableOfContents(dotsMinLevel=0)
     toc.levelStyles = [
-        ParagraphStyle("TOC1", fontName="Helvetica-Bold", fontSize=11, leading=16,
-                       textColor=GREEN, spaceBefore=8, spaceAfter=4, leftIndent=0),
-        ParagraphStyle("TOC2", fontName="Helvetica", fontSize=10, leading=14,
-                       textColor=colors.HexColor("#333333"), leftIndent=18),
+        ParagraphStyle("TOC1", fontName="Helvetica", fontSize=10.5, leading=15,
+                       textColor=colors.HexColor("#1a1a1a"), spaceBefore=2, spaceAfter=2,
+                       leftIndent=0),
     ]
+
+    # Paragraph qui enregistre sa page dans le sommaire pendant les passes de build
+    class _TOCParagraph(Paragraph):
+        def __init__(self, text, style, level):
+            super().__init__(text, style)
+            self._lvl, self._txt = level, text
+
+        def draw(self):
+            try:
+                page = self.canv.getPageNumber()
+                doc.notify("TOCEntry", (self._lvl, self._txt, page))
+            except Exception:
+                pass
+            super().draw()
 
     # ------------------------------------------------------------ helpers
     E = []  # story
@@ -241,8 +254,11 @@ def build():
     def P(text, style="BODY"):
         E.append(Paragraph(text, stl[style]))
 
-    def H1(text):
-        E.append(Paragraph(text, stl["H2"]))
+    def H1(text, in_toc=True):
+        if in_toc:
+            E.append(_TOCParagraph(text, stl["H2"], 0))
+        else:
+            E.append(Paragraph(text, stl["H2"]))
         E.append(HRFlowable(width="30%", thickness=1.5, color=GREEN2, spaceAfter=8))
 
     def H2_(text):
@@ -284,43 +300,29 @@ def build():
     # ============================================================ CONTENT
 
     # ---- PAGE DE GARDE ----
-    E.append(Spacer(1, 3.2 * cm))
+    E.append(Spacer(1, 2.4 * cm))
     E.append(Paragraph(IDENTITE["etablissement"], ParagraphStyle("u", parent=stl["COVER_SUB"], fontSize=14, textColor=colors.HexColor("#8fd4bd"))))
-    E.append(Spacer(1, 3 * cm))
+    E.append(Spacer(1, 2.2 * cm))
     E.append(Paragraph("FOREST DIGITAL TWIN", stl["COVER_TITLE"]))
     E.append(Paragraph("Jumeau numérique de la parcelle forestière<br/>Nord-Rif A1 — Rif, Maroc", stl["COVER_SUB"]))
-    E.append(Spacer(1, 2.8 * cm))
+    E.append(Spacer(1, 2 * cm))
     E.append(HRFlowable(width="60%", thickness=1, color=colors.HexColor("#8fd4bd"), hAlign="CENTER"))
-    E.append(Spacer(1, 1.2 * cm))
+    E.append(Spacer(1, 0.9 * cm))
     E.append(Paragraph("Données réelles · Apprentissage automatique explicable ·<br/>Traçabilité intégrale · Démo locale conteneurisée",
                        ParagraphStyle("cv2", parent=stl["COVER_SUB"], fontSize=13)))
-    E.append(Spacer(1, 2.6 * cm))
+    E.append(Spacer(1, 2.2 * cm))
     E.append(Paragraph("Rapport de Projet de Fin d'Études", stl["COVER_SUB"]))
     E.append(Paragraph(IDENTITE["diplome"], stl["COVER_SUB"]))
-    E.append(Spacer(1, 1.6 * cm))
+    E.append(Spacer(1, 1.2 * cm))
     E.append(Paragraph(IDENTITE["auteur"], ParagraphStyle("auteur", parent=stl["COVER_SUB"], fontSize=15, textColor=colors.white)))
     E.append(Paragraph(IDENTITE["encadrant"], ParagraphStyle("enc", parent=stl["COVER_SUB"], fontSize=13)))
-    E.append(Spacer(1, 1.4 * cm))
+    E.append(Spacer(1, 1 * cm))
     E.append(Paragraph(IDENTITE["mention"], ParagraphStyle("date", parent=stl["COVER_SUB"], fontSize=12)))
     E.append(NextPageTemplate("body"))
     E.append(PageBreak())
 
-    # ---- DEDICACE / REMERCIEMENTS ----
-    SP(3 * cm)
-    P("À mes encadrants, pour leur confiance et leurs conseils ;", "BODYL")
-    SP(10)
-    P("À ma famille et mes proches, pour leur soutien constant.", "BODYL")
-    SP(20)
-    P("<i>« La donnée n'a de valeur que si sa provenance est connue. »</i>", "BODYL")
-    SP(20)
-    P("<b>Remerciements.</b> Je remercie l'équipe projet et mon encadrant pour les retours "
-      "constructifs sur les itérations précédentes, qui ont rendu possible la rupture "
-      "méthodologique opérée dans cette version : des chiffres inventés vers une "
-      "traçabilité intégrale.", "BODYL")
-    E.append(PageBreak())
-
     # ---- RESUME ----
-    H1("Résumé")
+    H1("Résumé", in_toc=False)
     P("Ce rapport présente la conception et la réalisation de <b>Forest Digital Twin v2</b>, "
       "un jumeau numérique complet de la parcelle forestière Nord-Rif A1 (Rif, Maroc). "
       "Contrairement aux itérations précédentes du projet — qui reposaient sur des données "
@@ -347,7 +349,8 @@ def build():
     SP(20)
 
     # ---- SOMMAIRE ----
-    H1("Sommaire")
+    E.append(PageBreak())
+    H1("Sommaire", in_toc=False)
     E.append(toc)
     E.append(PageBreak())
 
