@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Forest Digital Twin — Présentation</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:#0b1210; color:#e8f0ec; overflow:hidden; }
+  .slide { display:none; width:100vw; height:100vh; padding:6vh 8vw; flex-direction:column; justify-content:center; }
+  .slide.active { display:flex; }
+  h1 { font-size:3.2rem; color:#6fb3a2; margin-bottom:1rem; }
+  h2 { font-size:2rem; color:#6fb3a2; margin-bottom:1.5rem; }
+  p, li { font-size:1.25rem; line-height:1.6; color:#c8d6cf; }
+  .sub { color:#8fa89e; font-size:1.4rem; margin-top:.5rem; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:2rem; }
+  .card { background:#111c17; border:1px solid #23403a; border-radius:12px; padding:1.4rem 1.6rem; }
+  .card h3 { color:#6fb3a2; font-size:1.1rem; margin-bottom:.6rem; }
+  .badge { display:inline-block; background:#1d3a32; color:#6fb3a2; border-radius:20px; padding:.2rem .9rem; font-size:.95rem; margin:.2rem; }
+  .shot { max-width:100%; max-height:52vh; border-radius:10px; border:1px solid #23403a; box-shadow:0 8px 30px rgba(0,0,0,.5); }
+  .shot-wrap { display:flex; justify-content:center; }
+  .warn { color:#f0b429; } .ok { color:#4ade80; } .real { color:#38bdf8; } .sim { color:#f59e0b; }
+  .nav { position:fixed; bottom:2vh; right:3vw; color:#5a7268; font-size:.9rem; }
+  .bar { position:fixed; bottom:0; left:0; height:4px; background:#6fb3a2; transition:width .3s; }
+  table { border-collapse:collapse; width:100%; font-size:1.05rem; }
+  td,th { padding:.55rem .8rem; border-bottom:1px solid #23403a; text-align:left; }
+  th { color:#6fb3a2; }
+</style>
+</head>
+<body>
+
+<!-- 1. Titre -->
+<section class="slide active">
+  <h1>Forest Digital Twin</h1>
+  <p class="sub">Parcelle Nord-Rif A1 — Rif, Maroc · Jumeau numérique temps réel</p>
+  <p style="margin-top:2.5rem">Données réelles · ML explicable · Traçabilité totale · Démo locale</p>
+  <p style="margin-top:1rem;color:#5a7268">PFE — Master · Décembre 2026</p>
+</section>
+
+<!-- 2. Le problème -->
+<section class="slide">
+  <h2>Le défi</h2>
+  <div class="grid">
+    <div class="card"><h3>Avant (POC)</h3><p>Données simulées, chiffres non reproductibles, pas de provenance.</p></div>
+    <div class="card"><h3>Maintenant</h3><p class="ok">Données réelles Sentinel-2 / Open-Meteo / GBIF — chaque valeur porte sa source, sa date, sa nature.</p></div>
+  </div>
+  <p style="margin-top:2rem">Règle d'or : <b class="ok">aucun chiffre inventé</b> — observé / interpolé / prédit / simulé toujours distingué.</p>
+</section>
+
+<!-- 3. Architecture -->
+<section class="slide">
+  <h2>Architecture</h2>
+  <div class="grid">
+    <div class="card"><h3>Frontend</h3><p>React · TypeScript · MapLibre GL · Three.js · i18n FR/EN/AR</p></div>
+    <div class="card"><h3>Backend</h3><p>Flask · PostGIS · JWT + RBAC · Rate-limit · 20+ endpoints</p></div>
+    <div class="card"><h3>ML service</h3><p>XGBoost · LSTM · SHAP · MLflow · FWI (CFFDRS officiel)</p></div>
+    <div class="card"><h3>IoT & données</h3><p>Mosquitto MQTT · capteurs simulés étiquetés · GBIF réel</p></div>
+  </div>
+  <p style="margin-top:1.5rem">Docker Compose — <code>docker compose up</code> et tout démarre.</p>
+</section>
+
+<!-- 4. Données réelles -->
+<section class="slide">
+  <h2>Données — tout est sourcé</h2>
+  <table>
+    <tr><th>Source</th><th>Contenu</th><th>Volume</th><th>Nature</th></tr>
+    <tr><td class="real">Sentinel-2 L2A</td><td>NDVI / NBR / NDMI par maille, 2023→2026</td><td>3 408 lignes</td><td>observée</td></tr>
+    <tr><td class="real">Open-Meteo</td><td>Météo archive 2020→2026</td><td>10 108 lignes</td><td>observée</td></tr>
+    <tr><td class="real">GBIF.org</td><td>Occurrences faune/flore</td><td>1 500 obs.</td><td>observée</td></tr>
+    <tr><td class="sim">Capteurs MQTT</td><td>12 capteurs (T°, humidité, sol, fumée)</td><td>continu</td><td><b>simulée — étiquetée</b></td></tr>
+  </table>
+</section>
+
+<!-- 5. Carte -->
+<section class="slide">
+  <h2>Carte temps réel</h2>
+  <div class="shot-wrap"><img class="shot" src="screenshots/carte.png" alt="carte"></div>
+  <p style="text-align:center;margin-top:1rem">Choroplèthe NDVI réelle · image satellite · capteurs · biodiversité — provenance sur chaque popup</p>
+</section>
+
+<!-- 6. Commandement -->
+<section class="slide">
+  <h2>Centre de commandement</h2>
+  <div class="grid">
+    <div class="shot-wrap"><img class="shot" src="screenshots/dashboard.png" style="max-height:44vh" alt="dashboard"></div>
+    <div class="shot-wrap"><img class="shot" src="screenshots/alertes.png" style="max-height:44vh" alt="alertes"></div>
+  </div>
+  <p style="text-align:center;margin-top:.8rem">KPIs + cycle de vie complet des alertes (acquittement → intervention → résolution)</p>
+</section>
+
+<!-- 7. ML -->
+<section class="slide">
+  <h2>Machine Learning — évaluation honnête</h2>
+  <div class="grid">
+    <div class="card"><h3>Protocole</h3><p>Split chronologique 70/15/15 · métriques sur cibles <b>observées</b> uniquement · pas de fuite temporelle</p></div>
+    <div class="card"><h3>Résultats (ex. M02)</h3><p>XGBoost RMSE J+1 ≈ <b>0.0013</b> · LSTM ≈ 0.0196 · SHAP : ndvi_lag* dominant</p></div>
+    <div class="card"><h3>FWI — CFFDRS</h3><p>Implémentation de référence · 2 527 jours réels · <b class="warn">FWI max 41.1 (août 2026)</b></p></div>
+    <div class="card"><h3>Explicabilité</h3><p>SHAP + MLflow — chaque run loggé (params, features, métriques)</p></div>
+  </div>
+</section>
+
+<!-- 8. 3D + What-If -->
+<section class="slide">
+  <h2>Jumeau 3D & simulateur</h2>
+  <div class="shot-wrap"><img class="shot" src="screenshots/simulateur-3d.png" alt="3d"></div>
+  <p style="text-align:center;margin-top:1rem">Mailles extrudées ∝ NDVI · What-If météo — heuristique <b class="sim">étiquetée simulation</b></p>
+</section>
+
+<!-- 9. Biodiversité + IoT -->
+<section class="slide">
+  <h2>Biodiversité & IoT</h2>
+  <div class="grid">
+    <div class="shot-wrap"><img class="shot" src="screenshots/biodiversite.png" style="max-height:44vh" alt="bio"></div>
+    <div class="card"><h3>GBIF réel</h3><p>1 500 occurrences · top espèces · répartition par règne · points sur la carte</p></div>
+    <div class="card"><h3>IoT MQTT</h3><p>Mosquitto · 12 capteurs simulés ancrés à la météo réelle · flux temps réel · <b class="sim">simulé partout étiqueté</b></p></div>
+  </div>
+</section>
+
+<!-- 10. Assistant + rapport -->
+<section class="slide">
+  <h2>Assistant & rapports</h2>
+  <div class="grid">
+    <div class="shot-wrap"><img class="shot" src="screenshots/assistant.png" style="max-height:40vh" alt="assistant"></div>
+    <div class="shot-wrap"><img class="shot" src="screenshots/rapports.png" style="max-height:40vh" alt="rapports"></div>
+  </div>
+  <p style="text-align:center;margin-top:.8rem">RAG (Ollama) + mode dégradé factuel · PDF de synthèse en 1 clic</p>
+</section>
+
+<!-- 11. Limites honnêtes -->
+<section class="slide">
+  <h2>Limites — transparence</h2>
+  <ul>
+    <li>Emprise parcelle <b>approximative</b> (documentée dans l'UI)</li>
+    <li>Sentinel-2 : scène <b>mensuelle</b> 2023+, pas exhaustive</li>
+    <li>3D : pas de MNT réel (NDVI en proxy)</li>
+    <li>Capteurs <b>simulés</b> — aucun matériel</li>
+    <li>Assistant : mode dégradé sans Ollama</li>
+    <li>LSTM &lt; XGBoost sur ce jeu — rapporté tel quel</li>
+  </ul>
+  <p style="margin-top:1.5rem">→ C'est ce qui rend le projet <b class="ok">crédible</b> : on sait exactement ce qui est réel et ce qui ne l'est pas.</p>
+</section>
+
+<!-- 12. Conclusion -->
+<section class="slide">
+  <h2>En résumé</h2>
+  <div class="grid">
+    <div class="card"><h3>Ce qui existe vraiment</h3><p class="ok">Données satellites/météo/bio réelles · ML évalué honnêtement · FWI officiel · alertes tracées · PDF</p></div>
+    <div class="card"><h3>Ce qui est simulé — étiqueté</h3><p class="sim">Capteurs IoT · What-If 3D · emprise approximative</p></div>
+  </div>
+  <p style="margin-top:2rem;font-size:1.5rem">Un jumeau numérique <b class="ok">honnête</b>, pas un jouet.</p>
+  <p class="sub">docker compose up → http://localhost:5173</p>
+</section>
+
+<div class="nav">← → pour naviguer · F11 pour plein écran · impression = PDF</div>
+<div class="bar" id="bar"></div>
+
+<script>
+  const slides = document.querySelectorAll('.slide');
+  let i = 0;
+  function show(n){ i=(n+slides.length)%slides.length; slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    document.getElementById('bar').style.width=((i+1)/slides.length*100)+'%'; }
+  addEventListener('keydown',e=>{ if(e.key==='ArrowRight'||e.key===' ')show(i+1); if(e.key==='ArrowLeft')show(i-1); });
+  addEventListener('click',e=>{ if(e.clientX>innerWidth/2)show(i+1); else show(i-1); });
+</script>
+</body>
+</html>
